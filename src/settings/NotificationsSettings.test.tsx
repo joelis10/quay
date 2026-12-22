@@ -291,6 +291,34 @@ describe("Settings › Notifications test notification", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open Notification Settings" })).toBeNull();
   });
+
+  it("uses desktop wording without macOS terms on Linux", async () => {
+    mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    mocks.notificationPermission.mockResolvedValue({ status: "ok", data: "denied" });
+    mocks.sendTestNotification.mockResolvedValue({
+      status: "ok",
+      data: { sent: false, permission: "denied", error: null },
+    });
+    await renderPane();
+    expect(
+      await screen.findByText("Notifications are turned off for Quay in your notification settings"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/System Settings/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Notification Settings" }));
+    await waitFor(() => expect(mocks.openNotificationSettings).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows the Linux sent note after a test notification", async () => {
+    mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    await renderPane();
+    fireEvent.click(screen.getByRole("button", { name: /Send test notification/ }));
+    expect(
+      await screen.findByText(
+        "Sent. If nothing appeared, check your desktop's notification settings for Quay.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Notification Centre/)).toBeNull();
+  });
 });
 
 describe("Settings › Notifications rules", () => {

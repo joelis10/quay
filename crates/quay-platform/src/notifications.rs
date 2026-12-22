@@ -1,7 +1,8 @@
 //! Desktop notifications: permission checks, delivery and click callbacks.
 //!
 //! macOS uses `UNUserNotificationCenter` through `objc2` so clicks are
-//! reported back with the ticket key. Other platforms currently have a clear
+//! reported back with the ticket key. Linux uses the freedesktop
+//! Notifications service over D-Bus (`zbus`). Other platforms keep a clear
 //! stub; the trait keeps the rest of the app independent of the OS.
 
 use std::fmt;
@@ -111,8 +112,14 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{SystemNotifier, open_notification_settings};
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+#[path = "notifications_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{SystemNotifier, open_notification_settings};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[path = "notifications_other.rs"]
 mod other;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub use other::{SystemNotifier, open_notification_settings};
