@@ -42,6 +42,11 @@ vi.mock("./bindings", () => ({
   TEMPO_DAILY_TARGET_DEFAULT: 27000,
   commands: {
     appInfo: mocks.appInfo,
+    titleBar: () =>
+      Promise.resolve({
+        status: "ok",
+        data: { supported: false, saved: "system", active: "system", insetLeft: 0, insetRight: 0 },
+      }),
     connection: mocks.connection,
     connectJira: mocks.connectJira,
     disconnectJira: mocks.disconnectJira,
@@ -83,6 +88,7 @@ vi.mock("./bindings", () => ({
     quitApp: mocks.quitApp,
   },
   events: {
+    titleBar: { listen: () => Promise.resolve(() => {}) },
     syncStatus: { listen: mocks.listenSync },
     cacheChanged: { listen: mocks.listenCache },
     notificationClicked: { listen: mocks.listenNotificationClicked },

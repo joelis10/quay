@@ -44,8 +44,13 @@ a { color: inherit; }
   transition: background-color .26s ease, border-color .26s ease;
 }
 @media (prefers-reduced-motion: reduce) { .apphead { transition: none; } }
-/* macOS draws the traffic lights inside the first header row; Linux keeps native decorations. */
+/* macOS draws the traffic lights inside the first header row. Linux keeps the
+   system title bar unless the combined one is on (below). */
 .platform-macos .apphead { --head-inset: 80px; }
+/* Linux combined title bar: the desktop's window buttons sit over the header
+   ends; their widths come from the window as --wb-left and --wb-right. */
+[data-titlebar="combined"] .apphead { --head-inset: max(24px, calc(var(--wb-left, 0px) + 12px)); }
+[data-titlebar="combined"] .apphead-tools { padding-right: max(16px, calc(var(--wb-right, 0px) + 12px)); }
 .apphead.has-nav { grid-template-columns: auto minmax(0, 1fr) auto; --head-nav: 58px; }
 .apphead-nav {
   align-self: start; width: 58px; height: 52px; display: flex; align-items: center; gap: 2px;

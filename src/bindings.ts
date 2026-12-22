@@ -456,6 +456,25 @@ export const commands = {
 	hideTrayPopover: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("hide_tray_popover", undefined, options)),
 	/** Quits Quay for real, running the recorder's final flush on exit. */
 	quitApp: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("quit_app", undefined, options)),
+	/** The current title bar styles and button insets. */
+	titleBar: (options?: InvokeOptions) => typedError<TitleBar, CommandError>(__TAURI_INVOKE("title_bar", undefined, options)),
+	/**
+	 * Saves the title bar style for the next start. The active style doesn't
+	 * change until Quay restarts.
+	 */
+	setTitleBarStyle: (style: TitleBarStyle, options?: InvokeOptions) => typedError<TitleBar, CommandError>(__TAURI_INVOKE("set_title_bar_style", { style }, options)),
+	/**
+	 * Runs the desktop's action for a click on an empty part of the header
+	 * (only while the combined title bar is active).
+	 */
+	titleBarClick: (click: HeaderClick, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("title_bar_click", { click }, options)),
+	/**
+	 * Tells the window buttons whether the header behind them is dark (only
+	 * while the combined title bar is active).
+	 */
+	titleBarScheme: (dark: boolean, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("title_bar_scheme", { dark }, options)),
+	/** Restarts Quay through the normal quit, so shutdown work still runs. */
+	restartApp: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("restart_app", undefined, options)),
 };
 
 /** Events */
@@ -466,6 +485,7 @@ export const events = {
 	notificationSettingsChanged: makeEvent<NotificationSettingsChanged, NotificationSettingsChanged>("notification-settings-changed"),
 	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	syncStatus: makeEvent<SyncStatus, SyncStatus>("sync-status"),
+	titleBar: makeEvent<TitleBar, TitleBar>("title-bar"),
 	trackingStatusChanged: makeEvent<TrackingStatusChanged, TrackingStatusChanged>("tracking-status-changed"),
 	trayPopoverHidden: makeEvent<TrayPopoverHidden, TrayPopoverHidden>("tray-popover-hidden"),
 	trayPopoverShown: makeEvent<TrayPopoverShown, TrayPopoverShown>("tray-popover-shown"),
@@ -982,6 +1002,12 @@ export type GroupToggles = {
 	watching: boolean,
 	followed: boolean,
 };
+
+/**
+ *  A click on an empty part of the header, for the desktop's title bar
+ *  actions while the combined title bar is active.
+ */
+export type HeaderClick = "double" | "middle" | "secondary";
 
 /**  Whether idle pause can read the platform's idle source. */
 export type IdlePauseState = "available" | "unavailable" | "transientError";
@@ -1827,6 +1853,21 @@ export type TimesheetTicketRef = {
 };
 
 export type TitleAction = "onlyShow" | "exclude" | "prioritise";
+
+/**
+ *  The saved and active title bar styles, and the space the window buttons
+ *  take at each end of the header (logical pixels; zero for the system style).
+ */
+export type TitleBar = {
+	/**  Whether this platform offers the choice (Linux). */
+	supported: boolean,
+	saved: TitleBarStyle,
+	active: TitleBarStyle,
+	insetLeft: number,
+	insetRight: number,
+};
+
+export type TitleBarStyle = "system" | "combined";
 
 export type TitleMatch = "contains" | "startsWith" | "regex";
 

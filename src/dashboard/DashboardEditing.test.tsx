@@ -46,6 +46,11 @@ vi.mock("../bindings", () => ({
   PANEL_ROWS_SENSIBLE: 25,
   commands: {
     appInfo: mocks.appInfo,
+    titleBar: () =>
+      Promise.resolve({
+        status: "ok",
+        data: { supported: false, saved: "system", active: "system", insetLeft: 0, insetRight: 0 },
+      }),
     connection: mocks.connection,
     disconnectJira: mocks.disconnectJira,
     tempoConnection: mocks.tempoConnection,
@@ -76,6 +81,7 @@ vi.mock("../bindings", () => ({
     notificationPermission: mocks.notificationPermission,
   },
   events: {
+    titleBar: { listen: () => Promise.resolve(() => {}) },
     syncStatus: { listen: mocks.listenSync },
     cacheChanged: { listen: mocks.listenCache },
     notificationClicked: { listen: mocks.listenNotificationClicked },

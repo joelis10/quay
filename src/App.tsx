@@ -45,6 +45,7 @@ import { TrayPopover } from "./tray/TrayPopover";
 import { useNavigation } from "./shell/useNavigation";
 import { PageTransition } from "./ui/PageTransition";
 import { useAppliedAccent, useAppliedSidebarTint, useAppliedTheme } from "./shell/useAppearance";
+import { useAppliedTitleBar } from "./shell/useTitleBar";
 import type { DashboardSidebarAction, SidebarAction, SidebarSection } from "./shell/sidebarModel";
 import { dayFor, formatDuration } from "./tempo/format";
 import { useTempoWeek } from "./tempo/useTempoWeek";
@@ -743,6 +744,12 @@ function Root() {
   return <Shell connection={connection.data} onReconnect={onReconnect} onDisconnected={onDisconnected} />;
 }
 
+/** Applies the Linux combined title bar to the main window. */
+function TitleBarHost() {
+  useAppliedTitleBar();
+  return null;
+}
+
 export function App() {
   useAppliedTheme();
   useAppliedAccent();
@@ -770,6 +777,7 @@ export function App() {
       ) : (
         <>
           <QuitShortcut />
+          <TitleBarHost />
           <Root />
         </>
       )}

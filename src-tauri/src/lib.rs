@@ -21,6 +21,7 @@ pub mod sync;
 pub mod tempo;
 pub mod tempo_log;
 pub mod ticket;
+pub mod titlebar;
 pub mod tray;
 
 use std::time::Duration;
@@ -176,6 +177,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             tray::open_main_window,
             tray::hide_tray_popover,
             tray::quit_app,
+            titlebar::title_bar,
+            titlebar::set_title_bar_style,
+            titlebar::title_bar_click,
+            titlebar::title_bar_scheme,
+            titlebar::restart_app,
         ])
         .events(collect_events![
             sync::SyncStatus,
@@ -186,7 +192,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             notifications::NotificationClicked,
             activity::TrackingStatusChanged,
             tray::TrayPopoverShown,
-            tray::TrayPopoverHidden
+            tray::TrayPopoverHidden,
+            titlebar::TitleBar
         ])
         // Commands resolve to `{ status: "ok", data } | { status: "error", error: CommandError }`.
         .error_handling(ErrorHandlingMode::Result)
@@ -313,6 +320,7 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let store = quay_store::Store::open(&dir.join("quay.db"))?;
             let keep_running = tray::load_keep_running(&store);
+            let title_bar_style = titlebar::load_style(&store);
             let media_dir = app.path().app_cache_dir()?.join("attachments");
             app.manage(std::sync::Arc::new(media::MediaCache::new(media_dir)));
             // Dev builds keep tokens in an owner-only file: their keychain
@@ -326,6 +334,7 @@ pub fn run() {
             ticket::remember_app(app.handle().clone());
             app.manage(supervisor);
             app.manage(tray::TrayState::new(keep_running));
+            app.manage(titlebar::TitleBarState::new(title_bar_style));
             app.manage(state);
             {
                 let state = app.state::<state::AppState>();
@@ -338,6 +347,8 @@ pub fn run() {
             }
             #[cfg(unix)]
             quit_on_signals(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            titlebar::apply_to_main_window(app.handle(), title_bar_style);
 
             // Resume the saved session without blocking the window.
             let handle = app.handle().clone();
