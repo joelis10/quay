@@ -17,10 +17,29 @@
 //!   the event-loop app id only when `enable_gtk_app_id` is true; tao
 //!   `src/platform_impl/linux/event_loop.rs` calls
 //!   `gtk::Application::new(app_id, ...)`).
-//! - There is no general page-URL source on Linux without a companion browser
-//!   extension. A site is derived only when a browser window title literally
-//!   contains a domain or http(s) URL (`browser_page_from_title`); the URL is
-//!   never invented and private title markers suppress title/site.
+//! - Browser addresses on Linux (opt-in setting "Read sites in Firefox and
+//!   Zen"): when enabled while recording, Quay turns on the desktop
+//!   accessibility property `org.a11y.Status.IsEnabled` on `org.a11y.Bus`
+//!   `/org/a11y/bus` through the session bus and reads the active Firefox or
+//!   Zen address bar (`combo box` in the frame's `tool bar`) on the
+//!   accessibility bus (`org.a11y.atspi.Registry`,
+//!   `/org/a11y/atspi/accessible/root`). On at-spi2-core 2.46
+//!   `at-spi-bus-launcher` mirrors `IsEnabled` into GSettings
+//!   (`org.gnome.desktop.interface toolkit-accessibility`), so it is a
+//!   persisted desktop setting that other apps may also use; Quay persists an
+//!   ownership marker before setting it and restores it safely afterwards.
+//!   `ScreenReaderEnabled` is never read or written (mirrored to
+//!   `screen-reader-enabled`, which can start Orca), so Chromium-family
+//!   browsers stay titles-only on Linux for now. The tree search and flag
+//!   state live in `atspi_tree.rs` and `a11y_flags.rs`; the zbus adapter is
+//!   `atspi_linux.rs`. Without the setting (or disabled browser, or a
+//!   cut-short/error read, or a private window) a site is derived only when a
+//!   browser window title literally contains a domain or http(s) URL
+//!   (`browser_page_from_title`); the URL is never invented and cut-short,
+//!   failed or private reads suppress title and site. An ownership marker in
+//!   the tracking settings store is written before changing `IsEnabled` and
+//!   cleared after restoring, so a crash after changing it is repaired on the
+//!   next start; the crash window is documented in `a11y_flags.rs`.
 //! - Sleep/lock integration through logind (`org.freedesktop.login1`
 //!   `PrepareForSleep`/`Lock`) is not implemented: quay-platform has no
 //!   D-Bus dependency and adding zbus here is a new heavy dependency. This is
@@ -29,9 +48,10 @@
 //! One persistent X connection is kept per `Watcher` for idle queries, and
 //! the watcher keeps one connection for events and reconnects with backoff.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -46,10 +66,13 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 
 use super::{
-    AccessibilityPermission, ActivityError, ActivityEvent, AppInfo, BrowserPage, EventHandler, IdleState,
-    QUAY_APP_ID, browser_kind, browser_page_from_title, quay_class_matches, quay_self_names,
+    AccessibilityPermission, ActivityError, ActivityEvent, AppInfo, BrowserKind, BrowserPage, EventHandler,
+    IdleState, QUAY_APP_ID, browser_kind, browser_page_from_title, quay_class_matches, quay_self_names,
     title_marks_private,
 };
+use crate::a11y_flags::{A11yFlagController, QUIT_RESTORE_WAIT};
+use crate::atspi_linux::BrowserReader;
+use crate::browser_read::{BrowserPollState, PollRequest};
 
 const POLL_FALLBACK: Duration = Duration::from_secs(1);
 const EVENT_TICK: Duration = Duration::from_millis(100);
@@ -58,11 +81,19 @@ const BACKOFF_MAX: Duration = Duration::from_secs(5);
 
 pub struct Watcher {
     idle: Mutex<Option<IdleConnection>>,
+    read_sites: Arc<AtomicBool>,
+    disabled_browsers: Arc<Mutex<BTreeSet<String>>>,
+    session_id: Arc<AtomicU64>,
+    session_counter: AtomicU64,
+    flags: A11yFlagController,
 }
 
 impl fmt::Debug for Watcher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Watcher").finish()
+        f.debug_struct("Watcher")
+            .field("read_sites", &self.read_sites.load(Ordering::Relaxed))
+            .field("recording", &(self.session_id.load(Ordering::Relaxed) != 0))
+            .finish()
     }
 }
 
@@ -81,7 +112,43 @@ struct IdleConnection {
 impl Watcher {
     #[must_use]
     pub fn new() -> Self {
-        Self { idle: Mutex::new(None) }
+        Self {
+            idle: Mutex::new(None),
+            read_sites: Arc::new(AtomicBool::new(false)),
+            disabled_browsers: Arc::new(Mutex::new(BTreeSet::new())),
+            session_id: Arc::new(AtomicU64::new(0)),
+            session_counter: AtomicU64::new(0),
+            flags: A11yFlagController::new(Box::new(crate::atspi_linux::open_status_bus)),
+        }
+    }
+
+    fn reconcile_flags(&self) {
+        let active = self.read_sites.load(Ordering::SeqCst) && self.session_id.load(Ordering::SeqCst) != 0;
+        self.flags.set_active(active);
+    }
+
+    /// Opt-in Firefox/Zen address reading. The desktop accessibility flag is
+    /// only enabled while a recording session is running; switching the
+    /// setting off restores it safely.
+    pub fn set_read_browser_sites(&self, enabled: bool) {
+        self.read_sites.store(enabled, Ordering::SeqCst);
+        self.reconcile_flags();
+    }
+
+    /// Disabled browser app ids are never passed to any AT-SPI read.
+    pub fn set_disabled_browsers(&self, disabled: &[String]) {
+        let set: BTreeSet<String> =
+            disabled.iter().map(|id| id.trim().to_ascii_lowercase()).filter(|id| !id.is_empty()).collect();
+        *self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner) = set;
+    }
+
+    pub fn set_a11y_ownership_listener(&self, listener: Arc<dyn Fn(bool) -> bool + Send + Sync>) {
+        self.flags.set_ownership_listener(listener);
+    }
+
+    /// Handles a persisted ownership marker from a previous run.
+    pub fn restore_stale_a11y_ownership(&self, restore_now: bool) {
+        self.flags.set_stale_owned(restore_now);
     }
 
     #[must_use]
@@ -173,17 +240,46 @@ impl Watcher {
             .map_err(|error| ActivityError::Failed(format!("couldn't connect to X11: {error}")))?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
-        let handle = thread::Builder::new()
+        let read_sites = self.read_sites.clone();
+        let disabled_browsers = self.disabled_browsers.clone();
+        let id = self.session_counter.fetch_add(1, Ordering::SeqCst).wrapping_add(1).max(1);
+        self.session_id.store(id, Ordering::SeqCst);
+        self.reconcile_flags();
+        let handle = match thread::Builder::new()
             .name("quay-activity-x11".into())
-            .spawn(move || watch_loop(handler, thread_stop, conn, root, atoms))
-            .map_err(|error| ActivityError::Failed(format!("couldn't start X11 watcher: {error}")))?;
-        Ok(Session { stop, handle: Some(handle) })
+            .spawn(move || watch_loop(handler, thread_stop, conn, root, atoms, read_sites, disabled_browsers))
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                self.session_id.store(0, Ordering::SeqCst);
+                self.reconcile_flags();
+                return Err(ActivityError::Failed(format!("couldn't start X11 watcher: {error}")));
+            }
+        };
+        Ok(Session {
+            stop,
+            handle: Some(handle),
+            session_id: self.session_id.clone(),
+            flags: self.flags.clone(),
+            id,
+        })
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.session_id.store(0, Ordering::SeqCst);
+        self.read_sites.store(false, Ordering::SeqCst);
+        self.flags.shutdown(QUIT_RESTORE_WAIT);
     }
 }
 
 pub struct Session {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
+    session_id: Arc<AtomicU64>,
+    flags: A11yFlagController,
+    id: u64,
 }
 
 impl fmt::Debug for Session {
@@ -195,6 +291,11 @@ impl fmt::Debug for Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        // Signal restoration before waiting for the X11 thread, so the flag
+        // worker can restore in parallel and quit stays bounded.
+        if self.session_id.compare_exchange(self.id, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            self.flags.set_active(false);
+        }
         if let Some(handle) = self.handle.take() {
             let deadline = Instant::now() + Duration::from_millis(150);
             while !handle.is_finished() && Instant::now() < deadline {
@@ -414,6 +515,8 @@ fn watch_loop(
     mut conn: RustConnection,
     mut root: Window,
     mut atoms: Atoms,
+    read_sites: Arc<AtomicBool>,
+    disabled_browsers: Arc<Mutex<BTreeSet<String>>>,
 ) {
     let mut last_app: Option<AppInfo> = None;
     let mut last_title: Option<String> = None;
@@ -421,10 +524,13 @@ fn watch_loop(
     let mut watched_window: Option<Window> = None;
     let mut next_fallback = Instant::now();
     let mut backoff = BACKOFF_START;
+    let mut browser_reader = BrowserReader::new();
+    let mut a11y_poll = BrowserPollState::default();
 
     while !stop.load(Ordering::SeqCst) {
         let mut force_read = Instant::now() >= next_fallback;
         let mut connection_lost = false;
+        let mut destroyed = false;
         loop {
             match conn.poll_for_event() {
                 Ok(Some(Event::PropertyNotify(event))) => {
@@ -440,6 +546,7 @@ fn watch_loop(
                 }
                 Ok(Some(Event::DestroyNotify(event))) => {
                     if Some(event.window) == watched_window {
+                        destroyed = true;
                         force_read = true;
                     }
                 }
@@ -451,6 +558,12 @@ fn watch_loop(
                 }
             }
         }
+        if destroyed {
+            if let Some(window) = watched_window.take() {
+                browser_reader.forget_window(window);
+            }
+            a11y_poll.reset();
+        }
         if connection_lost {
             if last_app.take().is_some() {
                 last_title = None;
@@ -458,6 +571,8 @@ fn watch_loop(
                 (handler)(ActivityEvent::NoActiveWindow);
             }
             watched_window = None;
+            browser_reader = BrowserReader::new();
+            a11y_poll.reset();
             if stop.load(Ordering::SeqCst) {
                 break;
             }
@@ -480,6 +595,10 @@ fn watch_loop(
             match read_active(&conn, root, &atoms) {
                 Ok(Some(snapshot)) => {
                     if watched_window != Some(snapshot.window) {
+                        if let Some(old) = watched_window {
+                            browser_reader.forget_window(old);
+                        }
+                        a11y_poll.reset();
                         let _ = conn.change_window_attributes(
                             snapshot.window,
                             &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
@@ -492,13 +611,35 @@ fn watch_loop(
                         last_app = Some(snapshot.app.clone());
                         last_title = None;
                         last_browser = None;
+                        a11y_poll.reset();
                         (handler)(ActivityEvent::AppChanged(snapshot.app.clone()));
                     }
-                    if browser_kind(&snapshot.app.app_id).is_some() {
-                        let private = snapshot.private;
+                    if let Some(kind) = browser_kind(&snapshot.app.app_id) {
+                        let disabled = disabled_browsers
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .contains(&snapshot.app.app_id.to_ascii_lowercase());
+                        // Chromium-family browsers stay titles-only on Linux:
+                        // enabling their tree would require ScreenReaderEnabled,
+                        // which can start Orca.
+                        let read_enabled =
+                            read_sites.load(Ordering::Relaxed) && kind == BrowserKind::Firefox && !disabled;
+                        let poll = a11y_poll.poll(
+                            &mut browser_reader,
+                            PollRequest {
+                                window: snapshot.window,
+                                app: &snapshot.app,
+                                kind,
+                                title: &snapshot.title,
+                                title_page: snapshot.page.clone(),
+                                enabled: read_enabled,
+                            },
+                        );
+                        let private = snapshot.private || poll.private || poll.cut_short;
+                        let page = if private { None } else { poll.page };
                         let reading = BrowserSnapshotState {
                             title: if private { String::new() } else { snapshot.title.clone() },
-                            page: if private { None } else { snapshot.page.clone() },
+                            page,
                             private,
                         };
                         if last_browser.as_ref() != Some(&reading) {
@@ -510,12 +651,15 @@ fn watch_loop(
                                 private: reading.private,
                             });
                         }
-                    } else if last_title.as_deref() != Some(snapshot.title.as_str()) {
-                        last_title = Some(snapshot.title.clone());
-                        (handler)(ActivityEvent::TitleChanged {
-                            app_id: snapshot.app.app_id.clone(),
-                            title: snapshot.title.clone(),
-                        });
+                    } else {
+                        a11y_poll.reset();
+                        if last_title.as_deref() != Some(snapshot.title.as_str()) {
+                            last_title = Some(snapshot.title.clone());
+                            (handler)(ActivityEvent::TitleChanged {
+                                app_id: snapshot.app.app_id.clone(),
+                                title: snapshot.title.clone(),
+                            });
+                        }
                     }
                 }
                 Ok(None) => {
@@ -524,7 +668,10 @@ fn watch_loop(
                         last_browser = None;
                         (handler)(ActivityEvent::NoActiveWindow);
                     }
-                    watched_window = None;
+                    if let Some(old) = watched_window.take() {
+                        browser_reader.forget_window(old);
+                    }
+                    a11y_poll.reset();
                 }
                 Err(ReadError::Connection) => {
                     // Let the next loop iteration take the reconnect path by
@@ -535,6 +682,8 @@ fn watch_loop(
                         (handler)(ActivityEvent::NoActiveWindow);
                     }
                     watched_window = None;
+                    browser_reader = BrowserReader::new();
+                    a11y_poll.reset();
                     connection_lost = true;
                 }
                 Err(ReadError::Reply) => {

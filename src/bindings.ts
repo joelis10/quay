@@ -422,6 +422,11 @@ export const commands = {
 	 */
 	setDisabledBrowsers: (browsers: string[], options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_disabled_browsers", { browsers }, options)),
 	/**
+	 * Saves only the Linux "Read sites in Firefox and Zen" switch and returns
+	 * the updated settings, leaving every other setting untouched.
+	 */
+	setReadBrowserSites: (enabled: boolean, options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_read_browser_sites", { enabled }, options)),
+	/**
 	 * Reports the ticket Quay is showing (or null on a non-ticket screen) so
 	 * time in Quay records that ticket instead of Quay as a plain app.
 	 */
@@ -1011,6 +1016,12 @@ export type InstalledBrowserInfo = {
 	/**  64x64 PNG as a data URL, or `None` when no icon was found. */
 	icon?: string | null,
 	capability: BrowserCapability,
+	/**
+	 *  Linux Firefox family: the browser is running on the accessibility bus
+	 *  without a readable address bar yet (opened before "Read sites in
+	 *  Firefox and Zen" was switched on), so it needs a restart.
+	 */
+	needsRestart: boolean,
 };
 
 /**  A work item (issue). Fields the interface needs for lists and the ticket header. */
@@ -1851,6 +1862,12 @@ export type TrackingSettings = {
 	 *  saved settings, which load with every browser on.
 	 */
 	disabledBrowsers?: string[],
+	/**
+	 *  Linux: read Firefox/Zen addresses through AT-SPI while tracking.
+	 *  Turns on the desktop's persisted accessibility support while
+	 *  recording. Absent in older saved settings (off).
+	 */
+	readBrowserSites?: boolean,
 };
 
 /**  Current tracking state for the header button and Settings. */

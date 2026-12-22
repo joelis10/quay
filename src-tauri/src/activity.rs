@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quay_core::activity::{
     ActivityRule, ActivityRuleDraft, ActivityRuleKind, ActivitySpan, RecentActivityApp, RecentActivitySite,
@@ -32,6 +32,11 @@ use crate::sync::{CacheChanged, now_ms};
 
 const SETTINGS_SCOPE: &str = "settings";
 const KEY_TRACKING: &str = "trackingSettings";
+/// Ownership marker for the Linux desktop accessibility switch Quay changed
+/// (persisted before writing `IsEnabled` and cleared after restoring).
+const KEY_A11Y_OWNED: &str = "a11yIsEnabledOwned";
+const RESTART_HINTS_TTL: Duration = Duration::from_secs(10);
+const RESTART_PROBE_TIMEOUT: Duration = Duration::from_millis(350);
 const DAY_MS: i64 = 86_400_000;
 const MIN_SPAN_MS: i64 = 3_000;
 const EVENT_QUEUE_CAPACITY: usize = 256;
@@ -77,6 +82,11 @@ pub struct TrackingSettings {
     /// saved settings, which load with every browser on.
     #[serde(default)]
     pub disabled_browsers: Vec<String>,
+    /// Linux: read Firefox/Zen addresses through AT-SPI while tracking.
+    /// Turns on the desktop's persisted accessibility support while
+    /// recording. Absent in older saved settings (off).
+    #[serde(default)]
+    pub read_browser_sites: bool,
 }
 
 /// What Quay is showing, so time spent in Quay on a ticket is recorded as that
@@ -179,9 +189,54 @@ impl BrowserFamily {
     }
 }
 
+/// Which platform's URL reader rules apply to a capability tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilityPlatform {
+    Macos,
+    Linux,
+    Other,
+}
+
+/// Platform of the running app for capability tags.
+#[must_use]
+pub fn current_capability_platform() -> CapabilityPlatform {
+    if cfg!(target_os = "macos") {
+        CapabilityPlatform::Macos
+    } else if cfg!(target_os = "linux") {
+        CapabilityPlatform::Linux
+    } else {
+        CapabilityPlatform::Other
+    }
+}
+
+/// Capability tag for a browser kind. macOS reads URLs through Accessibility
+/// for Chromium, Safari and Firefox. Linux reads only Firefox-family addresses
+/// through AT-SPI when "Read sites in Firefox and Zen" is on. Chromium stays
+/// titles-only on Linux because building its tree needs `ScreenReaderEnabled`,
+/// which can start Orca; WebKitGTK (Orion GTK) and Ladybird stay titles-only.
+/// Other platforms have no reader.
+#[must_use]
+pub fn browser_capability_for(
+    family: BrowserFamily,
+    platform: CapabilityPlatform,
+    read_browser_sites: bool,
+) -> BrowserCapability {
+    match platform {
+        CapabilityPlatform::Macos => browser_capability(family, true),
+        CapabilityPlatform::Linux => {
+            if read_browser_sites && family == BrowserFamily::Firefox {
+                BrowserCapability::Sites
+            } else {
+                BrowserCapability::TitlesOnly
+            }
+        }
+        CapabilityPlatform::Other => BrowserCapability::TitlesOnly,
+    }
+}
+
 /// Capability tag for a browser kind. URLs are only read on macOS (the AX
 /// path) for Chromium, Safari and Firefox; Ladybird and generic WebKit are
-/// tags-only for now, and Linux has no URL reader at all.
+/// tags-only for now, and Linux uses `browser_capability_for`.
 #[must_use]
 pub fn browser_capability(family: BrowserFamily, urls_supported: bool) -> BrowserCapability {
     if urls_supported
@@ -203,6 +258,10 @@ pub struct InstalledBrowserInfo {
     /// 64x64 PNG as a data URL, or `None` when no icon was found.
     pub icon: Option<String>,
     pub capability: BrowserCapability,
+    /// Linux Firefox family: the browser is running on the accessibility bus
+    /// without a readable address bar yet (opened before "Read sites in
+    /// Firefox and Zen" was switched on), so it needs a restart.
+    pub needs_restart: bool,
 }
 
 fn png_data_url(bytes: &[u8]) -> String {
@@ -210,15 +269,26 @@ fn png_data_url(bytes: &[u8]) -> String {
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-fn browser_info(browser: InstalledBrowser) -> InstalledBrowserInfo {
+fn browser_info_with(
+    browser: InstalledBrowser,
+    platform: CapabilityPlatform,
+    read_browser_sites: bool,
+    needs_restart: bool,
+) -> InstalledBrowserInfo {
     let kind = BrowserFamily::from(browser.kind);
     InstalledBrowserInfo {
         app_id: browser.app_id,
         name: browser.name,
         kind,
         icon: browser.icon_png.as_deref().map(png_data_url),
-        capability: kind.capability(),
+        capability: browser_capability_for(kind, platform, read_browser_sites),
+        needs_restart,
     }
+}
+
+#[cfg(test)]
+fn browser_info(browser: InstalledBrowser) -> InstalledBrowserInfo {
+    browser_info_with(browser, current_capability_platform(), false, false)
 }
 
 /// The stretch of activity currently being recorded, if any, for the tray.
@@ -289,6 +359,7 @@ impl Default for TrackingSettings {
             retention_days: 30,
             shortest_activity_seconds: DEFAULT_SHORTEST_ACTIVITY_SECONDS,
             disabled_browsers: Vec::new(),
+            read_browser_sites: false,
         }
     }
 }
@@ -601,6 +672,7 @@ fn load_settings(store: &Store) -> TrackingSettings {
                     DEFAULT_SHORTEST_ACTIVITY_SECONDS
                 },
                 disabled_browsers: normalise_disabled_browsers(saved.disabled_browsers),
+                read_browser_sites: saved.read_browser_sites,
             }
         }
         None => TrackingSettings::default(),
@@ -1421,11 +1493,59 @@ where
     Ok(())
 }
 
+/// Short-lived cache for restart-hint detection results.
+#[derive(Debug, Default)]
+struct RestartHintCache {
+    entry: Option<(String, Instant, Vec<String>)>,
+}
+
+impl RestartHintCache {
+    fn get(&self, key: &str, now: Instant, ttl: Duration) -> Option<Vec<String>> {
+        self.entry.as_ref().and_then(|(cached_key, at, ids)| {
+            (cached_key == key && now.saturating_duration_since(*at) < ttl).then(|| ids.clone())
+        })
+    }
+
+    fn set(&mut self, key: String, now: Instant, ids: Vec<String>) {
+        self.entry = Some((key, now, ids));
+    }
+}
+
+fn restart_probe_targets(
+    browsers: &[InstalledBrowser],
+    disabled: &[String],
+    read_sites: bool,
+    recording: bool,
+) -> Vec<InstalledBrowser> {
+    if !read_sites || !recording {
+        return Vec::new();
+    }
+    let disabled: BTreeSet<String> = disabled.iter().map(|id| id.trim().to_ascii_lowercase()).collect();
+    browsers
+        .iter()
+        .filter(|browser| {
+            browser.kind == BrowserKind::Firefox && !disabled.contains(&browser.app_id.to_ascii_lowercase())
+        })
+        .cloned()
+        .collect()
+}
+
+fn restart_probe_key(targets: &[InstalledBrowser]) -> String {
+    let mut parts: Vec<String> =
+        targets.iter().map(|b| format!("{}:{}", b.app_id.to_ascii_lowercase(), b.name)).collect();
+    parts.sort();
+    parts.join("\u{001f}")
+}
+
+fn stale_ownership_restore_now(settings: &TrackingSettings, supported: bool) -> bool {
+    !settings.read_browser_sites || settings.mode != TrackingMode::Automatic || !supported
+}
+
 /// Owns tracking settings, the running recorder task and the global shortcut.
 pub struct TrackingRuntime {
     store: Store,
     supervisor: Supervisor,
-    watcher: ActivityWatcher,
+    watcher: Arc<ActivityWatcher>,
     settings: StdMutex<TrackingSettings>,
     on_demand_recording: StdMutex<bool>,
     active: StdMutex<Option<ActiveRun>>,
@@ -1437,12 +1557,15 @@ pub struct TrackingRuntime {
     shortcut: StdMutex<ShortcutRegistration>,
     retention_days: Arc<AtomicU32>,
     disabled_browsers: SharedDisabledBrowsers,
-    browser_cache: StdMutex<Option<Vec<InstalledBrowserInfo>>>,
+    browser_cache: StdMutex<Option<Vec<InstalledBrowser>>>,
     browser_lock: tokio::sync::Mutex<()>,
+    restart_cache: StdMutex<RestartHintCache>,
     current: Arc<StdMutex<CurrentSlot>>,
     generation: AtomicU64,
     #[cfg(test)]
     test_event_sink: StdMutex<Option<Arc<EventSink>>>,
+    #[cfg(test)]
+    last_recorder_watcher: StdMutex<Option<Arc<ActivityWatcher>>>,
 }
 
 impl std::fmt::Debug for TrackingRuntime {
@@ -1455,6 +1578,23 @@ impl TrackingRuntime {
     #[must_use]
     pub fn new(store: Store, supervisor: Supervisor) -> Self {
         let settings = load_settings(&store);
+        let stale_owned: bool = store.get_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED).ok().flatten().unwrap_or(false);
+        let watcher = Arc::new(ActivityWatcher::new());
+        let marker_store = store.clone();
+        watcher.set_a11y_ownership_listener(Arc::new(move |owned| {
+            marker_store
+                .set_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED, &owned)
+                .map_err(|error| {
+                    tracing::warn!("could not save accessibility ownership marker: {error}");
+                    error
+                })
+                .is_ok()
+        }));
+        watcher.set_read_browser_sites(settings.read_browser_sites);
+        watcher.set_disabled_browsers(&settings.disabled_browsers);
+        if stale_owned {
+            watcher.restore_stale_a11y_ownership(stale_ownership_restore_now(&settings, watcher.supported()));
+        }
         let disabled_browsers = Arc::new(StdMutex::new(disabled_browser_keys(&settings.disabled_browsers)));
         let retention = Arc::new(AtomicU32::new(settings.retention_days));
         let _ =
@@ -1473,7 +1613,7 @@ impl TrackingRuntime {
         Self {
             store,
             supervisor,
-            watcher: ActivityWatcher::new(),
+            watcher,
             settings: StdMutex::new(settings),
             on_demand_recording: StdMutex::new(false),
             active: StdMutex::new(None),
@@ -1487,16 +1627,19 @@ impl TrackingRuntime {
             disabled_browsers,
             browser_cache: StdMutex::new(None),
             browser_lock: tokio::sync::Mutex::new(()),
+            restart_cache: StdMutex::new(RestartHintCache::default()),
             current: Arc::new(StdMutex::new(CurrentSlot::default())),
             generation: AtomicU64::new(0),
             #[cfg(test)]
             test_event_sink: StdMutex::new(None),
+            #[cfg(test)]
+            last_recorder_watcher: StdMutex::new(None),
         }
     }
 
     #[must_use]
     pub fn watcher(&self) -> &ActivityWatcher {
-        &self.watcher
+        self.watcher.as_ref()
     }
 
     #[must_use]
@@ -1526,48 +1669,100 @@ impl TrackingRuntime {
 
     /// Installed browsers for Settings › Browsers. Discovery hops to the main
     /// thread once (NSWorkspace is not documented as thread-safe on macOS) and
-    /// is cached until `refresh`.
+    /// is cached until `refresh`. Capability tags and Linux restart hints are
+    /// recomputed from the current settings on every read.
     pub async fn installed_browsers<R: Runtime>(
         &self,
         app: &AppHandle<R>,
         refresh: bool,
     ) -> Vec<InstalledBrowserInfo> {
         let _guard = self.browser_lock.lock().await;
-        if !refresh
-            && let Some(cached) = self.browser_cache.lock().unwrap_or_else(PoisonError::into_inner).clone()
-        {
-            return cached;
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        if let Err(error) = app.run_on_main_thread(move || {
-            let browsers = quay_platform::browsers::installed_browsers();
-            let _ = tx.send(browsers);
-        }) {
-            tracing::warn!("could not schedule browser discovery on the main thread: {error}");
-            return self
-                .browser_cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-                .unwrap_or_default();
-        }
-        match rx.await {
-            Ok(browsers) => {
-                let mut list: Vec<InstalledBrowserInfo> = browsers.into_iter().map(browser_info).collect();
-                list.sort_by(|a, b| {
-                    a.name
-                        .to_ascii_lowercase()
-                        .cmp(&b.name.to_ascii_lowercase())
-                        .then_with(|| a.app_id.cmp(&b.app_id))
-                });
-                *self.browser_cache.lock().unwrap_or_else(PoisonError::into_inner) = Some(list.clone());
-                list
+        let cached = self.browser_cache.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let browsers = if !refresh && let Some(cached) = cached {
+            cached
+        } else {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if let Err(error) = app.run_on_main_thread(move || {
+                let browsers = quay_platform::browsers::installed_browsers();
+                let _ = tx.send(browsers);
+            }) {
+                tracing::warn!("could not schedule browser discovery on the main thread: {error}");
+                return self.browser_infos(cached.unwrap_or_default()).await;
             }
-            Err(_) => {
-                tracing::warn!("browser discovery did not return from the main thread");
-                self.browser_cache.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default()
+            match rx.await {
+                Ok(browsers) => {
+                    *self.browser_cache.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(browsers.clone());
+                    browsers
+                }
+                Err(_) => {
+                    tracing::warn!("browser discovery did not return from the main thread");
+                    return self.browser_infos(cached.unwrap_or_default()).await;
+                }
             }
-        }
+        };
+        self.browser_infos(browsers).await
+    }
+
+    async fn browser_infos(&self, browsers: Vec<InstalledBrowser>) -> Vec<InstalledBrowserInfo> {
+        let settings = self.settings();
+        let platform = current_capability_platform();
+        let read_sites = settings.read_browser_sites;
+        let targets = if platform == CapabilityPlatform::Linux {
+            restart_probe_targets(&browsers, &settings.disabled_browsers, read_sites, self.should_record())
+        } else {
+            Vec::new()
+        };
+        let restart_ids: BTreeSet<String> = if targets.is_empty() {
+            BTreeSet::new()
+        } else {
+            let key = restart_probe_key(&targets);
+            let now = Instant::now();
+            let cached = self.restart_cache.lock().unwrap_or_else(PoisonError::into_inner).get(
+                &key,
+                now,
+                RESTART_HINTS_TTL,
+            );
+            let ids = if let Some(ids) = cached {
+                ids
+            } else {
+                let probe = targets;
+                // AT-SPI lookups are blocking D-Bus calls with a 300 ms
+                // internal deadline; also bound the awaited blocking task.
+                let ids = match tokio::time::timeout(
+                    RESTART_PROBE_TIMEOUT,
+                    tokio::task::spawn_blocking(move || {
+                        quay_platform::browsers::browsers_needing_restart(&probe)
+                    }),
+                )
+                .await
+                {
+                    Ok(Ok(ids)) => ids,
+                    _ => Vec::new(),
+                };
+                self.restart_cache.lock().unwrap_or_else(PoisonError::into_inner).set(
+                    key,
+                    Instant::now(),
+                    ids.clone(),
+                );
+                ids
+            };
+            ids.into_iter().map(|id| id.to_ascii_lowercase()).collect()
+        };
+        let mut list: Vec<InstalledBrowserInfo> = browsers
+            .into_iter()
+            .map(|browser| {
+                let needs_restart = restart_ids.contains(&browser.app_id.to_ascii_lowercase());
+                browser_info_with(browser, platform, read_sites, needs_restart)
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then_with(|| a.app_id.cmp(&b.app_id))
+        });
+        list
     }
 
     #[cfg(test)]
@@ -1658,6 +1853,19 @@ impl TrackingRuntime {
         self.save_settings_locked(app, settings).await
     }
 
+    /// Changes only the Linux browser address-reading switch, re-reading the
+    /// latest saved settings inside the save lock.
+    pub async fn set_read_browser_sites<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        enabled: bool,
+    ) -> Result<TrackingSettings, String> {
+        let _save_guard = self.save_lock.lock().await;
+        let mut settings = self.settings();
+        settings.read_browser_sites = enabled;
+        self.save_settings_locked(app, settings).await
+    }
+
     async fn save_settings_locked<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -1680,6 +1888,8 @@ impl TrackingRuntime {
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = normalised.clone();
         *self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner) =
             disabled_browser_keys(&normalised.disabled_browsers);
+        self.watcher.set_read_browser_sites(normalised.read_browser_sites);
+        self.watcher.set_disabled_browsers(&normalised.disabled_browsers);
         self.retention_days.store(normalised.retention_days, Ordering::Relaxed);
         if normalised.retention_days < previous.retention_days {
             prune(&self.store, normalised.retention_days, now_ms());
@@ -1955,12 +2165,17 @@ impl TrackingRuntime {
         {
             *self.test_event_sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink.clone());
         }
-        // Platform observers are installed only in real runs; unit tests drive
-        // the same TrackingRuntime recorder through `inject_test_event`.
+        // The recorder uses the runtime's one watcher so the saved setting,
+        // disabled browsers and desktop-flag session stay in sync. Unit tests
+        // skip starting platform observers but still pass that same watcher.
+        self.watcher.set_read_browser_sites(settings.read_browser_sites);
+        self.watcher.set_disabled_browsers(&settings.disabled_browsers);
         #[cfg(test)]
-        let watcher = None;
-        #[cfg(not(test))]
-        let watcher = Some(Arc::new(ActivityWatcher::new()));
+        {
+            *self.last_recorder_watcher.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(self.watcher.clone());
+        }
+        let watcher = Some(self.watcher.clone());
         let emit_changed: Arc<dyn Fn() + Send + Sync> = {
             let app = app.clone();
             Arc::new(move || emit_activity_changed(&app))
@@ -2071,7 +2286,9 @@ async fn run_recorder_task(task: RecorderTask) {
         }
     };
     prune(&store, settings.retention_days, (clock)());
-    let session = if let Some(watcher) = &watcher {
+    let session = if cfg!(test) {
+        None
+    } else if let Some(watcher) = &watcher {
         if watcher.supported() {
             let hook_sink = sink.clone();
             match watcher.start(Box::new(move |event| hook_sink.push(event))) {
@@ -2517,6 +2734,17 @@ pub async fn set_disabled_browsers(
     state.tracking.set_disabled_browsers(&app, browsers).await.map_err(CommandError::Invalid)
 }
 
+/// Saves only the Linux "Read sites in Firefox and Zen" switch and returns
+/// the updated settings, leaving every other setting untouched.
+#[tauri::command]
+pub async fn set_read_browser_sites(
+    app: AppHandle,
+    state: State<'_, crate::state::AppState>,
+    enabled: bool,
+) -> CommandResult<TrackingSettings> {
+    state.tracking.set_read_browser_sites(&app, enabled).await.map_err(CommandError::Invalid)
+}
+
 /// Deletes all recorded activity for one local day (`YYYY-MM-DD`).
 #[tauri::command]
 pub async fn delete_activity_day(
@@ -2914,6 +3142,206 @@ mod tests {
     }
 
     #[test]
+    fn linux_capabilities_need_the_read_sites_setting_and_stay_off_for_webkit() {
+        for family in
+            [BrowserFamily::Chromium, BrowserFamily::Firefox, BrowserFamily::WebKit, BrowserFamily::Ladybird]
+        {
+            assert_eq!(
+                browser_capability_for(family, CapabilityPlatform::Linux, false),
+                BrowserCapability::TitlesOnly,
+                "{family:?} with setting off"
+            );
+        }
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Firefox, CapabilityPlatform::Linux, true),
+            BrowserCapability::Sites,
+            "Firefox family with setting on"
+        );
+        // Chromium needs ScreenReaderEnabled on Linux, which can start Orca,
+        // so it stays titles-only even when the setting is on.
+        for family in
+            [BrowserFamily::Chromium, BrowserFamily::WebKit, BrowserFamily::Ladybird, BrowserFamily::Safari]
+        {
+            assert_eq!(
+                browser_capability_for(family, CapabilityPlatform::Linux, true),
+                BrowserCapability::TitlesOnly,
+                "{family:?} stays titles only on Linux"
+            );
+        }
+        // macOS mapping is unchanged by the Linux setting.
+        for family in [BrowserFamily::Chromium, BrowserFamily::Safari, BrowserFamily::Firefox] {
+            assert_eq!(
+                browser_capability_for(family, CapabilityPlatform::Macos, false),
+                BrowserCapability::Sites
+            );
+        }
+        for family in [BrowserFamily::WebKit, BrowserFamily::Ladybird] {
+            assert_eq!(
+                browser_capability_for(family, CapabilityPlatform::Macos, true),
+                BrowserCapability::TitlesOnly
+            );
+        }
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Chromium, CapabilityPlatform::Other, true),
+            BrowserCapability::TitlesOnly
+        );
+    }
+
+    #[test]
+    fn browser_info_carries_linux_capability_and_restart_hint() {
+        let chrome = browser_info_with(
+            InstalledBrowser {
+                app_id: "google-chrome".into(),
+                name: "Google Chrome".into(),
+                kind: BrowserKind::Chromium,
+                icon_png: None,
+                path: std::path::PathBuf::from("/usr/share/applications/google-chrome.desktop"),
+            },
+            CapabilityPlatform::Linux,
+            true,
+            true,
+        );
+        assert_eq!(chrome.kind, BrowserFamily::Chromium);
+        assert_eq!(chrome.capability, BrowserCapability::TitlesOnly);
+        assert!(chrome.needs_restart);
+        let firefox = browser_info_with(
+            InstalledBrowser {
+                app_id: "firefox".into(),
+                name: "Firefox".into(),
+                kind: BrowserKind::Firefox,
+                icon_png: None,
+                path: std::path::PathBuf::from("/usr/share/applications/firefox.desktop"),
+            },
+            CapabilityPlatform::Linux,
+            true,
+            true,
+        );
+        assert_eq!(firefox.capability, BrowserCapability::Sites);
+        assert!(firefox.needs_restart);
+        let orion = browser_info_with(
+            InstalledBrowser {
+                app_id: "orion".into(),
+                name: "Orion".into(),
+                kind: BrowserKind::WebKit,
+                icon_png: None,
+                path: std::path::PathBuf::from(
+                    "/var/lib/flatpak/exports/share/applications/com.kagi.Orion.desktop",
+                ),
+            },
+            CapabilityPlatform::Linux,
+            true,
+            false,
+        );
+        assert_eq!(orion.capability, BrowserCapability::TitlesOnly);
+        assert!(!orion.needs_restart);
+    }
+
+    fn browser_for_test(app_id: &str, name: &str, kind: BrowserKind) -> InstalledBrowser {
+        InstalledBrowser {
+            app_id: app_id.into(),
+            name: name.into(),
+            kind,
+            icon_png: None,
+            path: std::path::PathBuf::from(format!("/usr/share/applications/{app_id}.desktop")),
+        }
+    }
+
+    #[test]
+    fn restart_probe_targets_are_firefox_only_enabled_and_recording() {
+        let browsers = vec![
+            browser_for_test("firefox", "Firefox", BrowserKind::Firefox),
+            browser_for_test("app.zen_browser.zen", "Zen", BrowserKind::Firefox),
+            browser_for_test("google-chrome", "Google Chrome", BrowserKind::Chromium),
+            browser_for_test("orion", "Orion", BrowserKind::WebKit),
+        ];
+        assert!(restart_probe_targets(&browsers, &[], true, false).is_empty(), "not recording");
+        assert!(restart_probe_targets(&browsers, &[], false, true).is_empty(), "setting off");
+        let targets = restart_probe_targets(
+            &browsers,
+            &["APP.ZEN_BROWSER.ZEN".into(), "google-chrome".into()],
+            true,
+            true,
+        );
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].app_id, "firefox");
+        let all = restart_probe_targets(&browsers, &[], true, true);
+        assert_eq!(
+            all.iter().map(|b| b.app_id.as_str()).collect::<Vec<_>>(),
+            vec!["firefox", "app.zen_browser.zen"]
+        );
+    }
+
+    #[test]
+    fn restart_hint_cache_reuses_results_for_ten_seconds_and_per_input() {
+        let mut cache = RestartHintCache::default();
+        let now = Instant::now();
+        let ttl = Duration::from_secs(10);
+        assert_eq!(cache.get("firefox:Firefox", now, ttl), None);
+        cache.set("firefox:Firefox".into(), now, vec!["firefox".into()]);
+        assert_eq!(
+            cache.get("firefox:Firefox", now + Duration::from_secs(9), ttl),
+            Some(vec!["firefox".into()])
+        );
+        assert_eq!(cache.get("zen:Zen", now + Duration::from_secs(1), ttl), None);
+        assert_eq!(cache.get("firefox:Firefox", now + Duration::from_secs(11), ttl), None);
+    }
+
+    #[test]
+    fn stale_ownership_policy_restores_when_off_or_not_recording() {
+        let off = TrackingSettings::default();
+        assert!(stale_ownership_restore_now(&off, true));
+        let automatic = TrackingSettings {
+            mode: TrackingMode::Automatic,
+            read_browser_sites: true,
+            ..TrackingSettings::default()
+        };
+        assert!(!stale_ownership_restore_now(&automatic, true));
+        assert!(stale_ownership_restore_now(&automatic, false));
+        let on_demand = TrackingSettings { mode: TrackingMode::OnDemand, ..automatic.clone() };
+        assert!(stale_ownership_restore_now(&on_demand, true));
+        let setting_off = TrackingSettings { read_browser_sites: false, ..automatic };
+        assert!(stale_ownership_restore_now(&setting_off, true));
+    }
+
+    #[tokio::test]
+    async fn runtime_reads_ownership_marker_and_requests_recovery_at_startup() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED, &true).unwrap();
+        let sup = Supervisor::new(tokio::runtime::Handle::current());
+        let runtime = TrackingRuntime::new(store.clone(), sup);
+        assert_eq!(runtime.watcher().stale_recovery_requested(), Some(true));
+        drop(runtime);
+    }
+
+    #[test]
+    fn read_sites_setting_defaults_off_and_old_saved_settings_load_off() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!TrackingSettings::default().read_browser_sites);
+        let old = serde_json::json!({
+            "mode": "automatic",
+            "shortcut": default_shortcut(),
+            "idlePauseMinutes": 5,
+            "retentionDays": 30,
+            "shortestActivitySeconds": 60,
+            "disabledBrowsers": [],
+        });
+        store.set_kv(SETTINGS_SCOPE, KEY_TRACKING, &old).unwrap();
+        assert!(!load_settings(&store).read_browser_sites);
+        let on = serde_json::json!({
+            "mode": "off",
+            "shortcut": default_shortcut(),
+            "idlePauseMinutes": 5,
+            "retentionDays": 30,
+            "shortestActivitySeconds": 60,
+            "readBrowserSites": true,
+        });
+        let parsed: TrackingSettings = serde_json::from_value(on).unwrap();
+        assert!(parsed.read_browser_sites);
+        store.set_kv(SETTINGS_SCOPE, KEY_TRACKING, &parsed).unwrap();
+        assert!(load_settings(&store).read_browser_sites);
+    }
+
+    #[test]
     fn browser_info_encodes_icons_as_png_data_urls() {
         let png = b"\x89PNG\r\n\x1a\nstub";
         let with_icon = browser_info(InstalledBrowser {
@@ -3137,6 +3565,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_sites_save_is_granular_and_persisted() {
+        let store = Store::open_in_memory().unwrap();
+        let sup = Supervisor::new(tokio::runtime::Handle::current());
+        let runtime = TrackingRuntime::new(store.clone(), sup);
+        let app = mock_app_with_events();
+        runtime.set_disabled_browsers(app.handle(), vec!["google-chrome".into()]).await.unwrap();
+        let before = runtime.settings();
+        assert!(!before.read_browser_sites);
+        let updated = runtime.set_read_browser_sites(app.handle(), true).await.unwrap();
+        assert!(updated.read_browser_sites);
+        assert_eq!(updated.mode, before.mode);
+        assert_eq!(updated.shortcut, before.shortcut);
+        assert_eq!(updated.idle_pause_minutes, before.idle_pause_minutes);
+        assert_eq!(updated.retention_days, before.retention_days);
+        assert_eq!(updated.shortest_activity_seconds, before.shortest_activity_seconds);
+        assert_eq!(updated.disabled_browsers, vec!["google-chrome".to_owned()]);
+        assert_eq!(runtime.settings(), updated);
+        let saved: Option<TrackingSettings> = store.get_kv(SETTINGS_SCOPE, KEY_TRACKING).unwrap();
+        assert_eq!(saved, Some(updated));
+        let off = runtime.set_read_browser_sites(app.handle(), false).await.unwrap();
+        assert!(!off.read_browser_sites);
+        assert_eq!(off.disabled_browsers, vec!["google-chrome".to_owned()]);
+        assert_eq!(runtime.settings(), off);
+    }
+
+    #[tokio::test]
+    async fn recorder_uses_runtime_watcher_and_observes_saved_setting_changes() {
+        let store = Store::open_in_memory().unwrap();
+        let sup = Supervisor::new(tokio::runtime::Handle::current());
+        let runtime = TrackingRuntime::new(store, sup);
+        let app = mock_app_with_events();
+        let settings = TrackingSettings {
+            mode: TrackingMode::Automatic,
+            read_browser_sites: true,
+            disabled_browsers: vec!["org.mozilla.firefox".into()],
+            ..TrackingSettings::default()
+        };
+        runtime.save_settings(app.handle(), settings).await.unwrap();
+        let passed = runtime.last_recorder_watcher.lock().unwrap().clone().expect("recorder watcher passed");
+        assert!(Arc::ptr_eq(&passed, &runtime.watcher));
+        assert!(passed.read_browser_sites_enabled());
+        assert_eq!(passed.disabled_browsers_snapshot(), vec!["org.mozilla.firefox".to_owned()]);
+
+        let mut next = runtime.settings();
+        next.read_browser_sites = false;
+        next.disabled_browsers = vec!["app.zen_browser.zen".into()];
+        runtime.save_settings(app.handle(), next).await.unwrap();
+        assert!(!passed.read_browser_sites_enabled());
+        assert_eq!(passed.disabled_browsers_snapshot(), vec!["app.zen_browser.zen".to_owned()]);
+
+        let mut stop = runtime.settings();
+        stop.mode = TrackingMode::Off;
+        runtime.save_settings(app.handle(), stop).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn disabling_a_browser_and_changing_idle_in_one_save_drops_open_and_pending_spans() {
         let store = Store::open_in_memory().unwrap();
         let sup = Supervisor::new(tokio::runtime::Handle::current());
@@ -3345,6 +3829,7 @@ mod tests {
             retention_days: 90,
             shortest_activity_seconds: 120,
             disabled_browsers: vec![],
+            read_browser_sites: false,
         };
         let saved = normalise_settings(settings).unwrap();
         store.set_kv(SETTINGS_SCOPE, KEY_TRACKING, &saved).unwrap();

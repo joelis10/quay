@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { InstalledBrowserInfo, TrackingSettings } from "../bindings";
 
 const mocks = vi.hoisted(() => ({
   trackingSettings: vi.fn(),
   saveTrackingSettings: vi.fn(),
   setDisabledBrowsers: vi.fn(),
+  setReadBrowserSites: vi.fn(),
   installedBrowsers: vi.fn(),
+  appInfo: vi.fn(),
 }));
 
 vi.mock("../bindings", () => ({
@@ -14,7 +16,9 @@ vi.mock("../bindings", () => ({
     trackingSettings: mocks.trackingSettings,
     saveTrackingSettings: mocks.saveTrackingSettings,
     setDisabledBrowsers: mocks.setDisabledBrowsers,
+    setReadBrowserSites: mocks.setReadBrowserSites,
     installedBrowsers: mocks.installedBrowsers,
+    appInfo: mocks.appInfo,
   },
   events: {},
 }));
@@ -42,6 +46,7 @@ beforeEach(() => {
     retentionDays: 30,
     shortestActivitySeconds: 60,
     disabledBrowsers: [],
+    readBrowserSites: false,
   };
   browsers = [
     {
@@ -50,6 +55,7 @@ beforeEach(() => {
       kind: "safari",
       icon: "data:image/png;base64,iVBORw0KGgo=",
       capability: "sites",
+      needsRestart: false,
     },
     {
       appId: "org.mozilla.firefox",
@@ -57,6 +63,7 @@ beforeEach(() => {
       kind: "firefox",
       icon: null,
       capability: "sites",
+      needsRestart: false,
     },
     {
       appId: "org.ladybird.Ladybird",
@@ -64,6 +71,7 @@ beforeEach(() => {
       kind: "ladybird",
       icon: null,
       capability: "titlesOnly",
+      needsRestart: false,
     },
   ];
   mocks.trackingSettings.mockImplementation(() =>
@@ -89,9 +97,23 @@ beforeEach(() => {
     settings = { ...settings, disabledBrowsers: browsers };
     return Promise.resolve({ status: "ok", data: clone(settings) });
   });
+  mocks.setReadBrowserSites.mockImplementation((enabled: boolean) => {
+    if (nextSaveError) {
+      return Promise.resolve({
+        status: "error",
+        error: { kind: "storage", message: nextSaveError },
+      });
+    }
+    settings = { ...settings, readBrowserSites: enabled };
+    return Promise.resolve({ status: "ok", data: clone(settings) });
+  });
   mocks.installedBrowsers.mockImplementation(() =>
     Promise.resolve({ status: "ok", data: clone(browsers) }),
   );
+  mocks.appInfo.mockResolvedValue({
+    status: "ok",
+    data: { version: "0.1.0", platform: "macos" },
+  });
 });
 
 afterEach(() => {
@@ -238,6 +260,7 @@ describe("Settings › Tracking › Browsers", () => {
       kind: "chromium",
       icon: null,
       capability: "sites",
+      needsRestart: false,
     };
     mocks.installedBrowsers.mockImplementationOnce(() =>
       Promise.resolve({ status: "ok", data: clone([...browsers, added]) }),
@@ -356,5 +379,158 @@ describe("Settings › Tracking › Browsers", () => {
     renderBlock();
     expect(await screen.findByText("No browsers found")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Rescan" })).toBeTruthy();
+  });
+
+  it("shows Read sites in browsers only on Linux and saves it granularly", async () => {
+    mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    browsers = [
+      {
+        appId: "com.google.Chrome",
+        name: "Google Chrome",
+        kind: "chromium",
+        icon: null,
+        capability: "titlesOnly",
+        needsRestart: false,
+      },
+      {
+        appId: "org.mozilla.firefox",
+        name: "Firefox",
+        kind: "firefox",
+        icon: null,
+        capability: "titlesOnly",
+        needsRestart: false,
+      },
+      {
+        appId: "com.kagi.OrionGtk",
+        name: "Orion",
+        kind: "webKit",
+        icon: null,
+        capability: "titlesOnly",
+        needsRestart: false,
+      },
+    ];
+    mocks.installedBrowsers.mockImplementation(() =>
+      Promise.resolve({
+        status: "ok",
+        data: clone(
+          browsers.map((browser) => ({
+            ...browser,
+            capability:
+              settings.readBrowserSites && browser.kind === "firefox" ? "sites" : "titlesOnly",
+          })),
+        ),
+      }),
+    );
+    renderBlock();
+    const toggle = (await screen.findByRole("switch", {
+      name: "Read sites in Firefox and Zen",
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText("Read sites in Firefox and Zen")).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Quay turns on your desktop's accessibility support while tracking, which other apps may also use\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Restart Firefox or Zen after switching this on.")).toBeTruthy();
+
+    const chromeRow = screen.getByText("Google Chrome").closest("tr") as HTMLElement;
+    expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
+      "Chromium browsers on Linux yet",
+    );
+    const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
+    expect(within(firefoxRow).getByText("Titles only").getAttribute("title")).toContain(
+      "Turn on Read sites in Firefox and Zen",
+    );
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mocks.setReadBrowserSites).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    await waitFor(() =>
+      expect(within(firefoxRow).getByText("Sites").getAttribute("title")).toContain(
+        "accessibility support",
+      ),
+    );
+    // Chromium stays titles-only on Linux even with the setting on.
+    expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
+      "Chromium browsers on Linux yet",
+    );
+    const orionRow = screen.getByText("Orion").closest("tr") as HTMLElement;
+    expect(within(orionRow).getByText("Titles only")).toBeTruthy();
+    await waitFor(() => expect(mocks.installedBrowsers).toHaveBeenLastCalledWith(false));
+  });
+
+  it("hides Read sites in browsers on macOS and reverts a failed Linux save", async () => {
+    renderBlock();
+    await screen.findByText("Safari");
+    expect(screen.queryByLabelText("Read sites in Firefox and Zen")).toBeNull();
+
+    cleanup();
+    mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    nextSaveError = "could not save";
+    renderBlock();
+    const toggle = (await screen.findByRole("switch", {
+      name: "Read sites in Firefox and Zen",
+    })) as HTMLInputElement;
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mocks.setReadBrowserSites).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(toggle.checked).toBe(false));
+    expect(await screen.findByText("could not save")).toBeTruthy();
+    expect(settings.readBrowserSites).toBe(false);
+  });
+
+  it("shows a loading state until the platform is known, then the Linux control", async () => {
+    let resolvePlatform: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      resolvePlatform = resolve;
+    });
+    mocks.appInfo.mockImplementationOnce(() => pending);
+    renderBlock();
+    expect(document.querySelector(".ts-read-sites-loading")?.getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByLabelText("Read sites in Firefox and Zen")).toBeNull();
+    resolvePlatform({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    const toggle = await screen.findByRole("switch", { name: "Read sites in Firefox and Zen" });
+    expect(toggle).toBeTruthy();
+    expect(document.querySelector(".ts-read-sites-loading")).toBeNull();
+  });
+
+  it("shows Restart to read sites only for Firefox, never Chromium", async () => {
+    mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    settings.readBrowserSites = true;
+    browsers = [
+      {
+        appId: "google-chrome",
+        name: "Google Chrome",
+        kind: "chromium",
+        icon: null,
+        capability: "titlesOnly",
+        needsRestart: true,
+      },
+      {
+        appId: "firefox",
+        name: "Firefox",
+        kind: "firefox",
+        icon: null,
+        capability: "sites",
+        needsRestart: true,
+      },
+      {
+        appId: "app.zen_browser.zen",
+        name: "Zen",
+        kind: "firefox",
+        icon: null,
+        capability: "sites",
+        needsRestart: false,
+      },
+    ];
+    renderBlock();
+    const chromeRow = (await screen.findByText("Google Chrome")).closest("tr") as HTMLElement;
+    expect(within(chromeRow).getByText("Titles only")).toBeTruthy();
+    expect(within(chromeRow).queryByText("Restart to read sites")).toBeNull();
+    const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
+    const restart = within(firefoxRow).getByText("Restart to read sites");
+    expect(restart.getAttribute("title")).toContain("Restart it to read the page address");
+    const zenRow = screen.getByText("Zen").closest("tr") as HTMLElement;
+    expect(within(zenRow).getByText("Sites")).toBeTruthy();
   });
 });

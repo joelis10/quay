@@ -49,6 +49,10 @@ pub fn installed_browsers() -> Vec<InstalledBrowser> {
     autoreleasepool(|_| installed_browsers_inner())
 }
 
+pub fn browsers_needing_restart(_browsers: &[InstalledBrowser]) -> Vec<String> {
+    Vec::new()
+}
+
 fn installed_browsers_inner() -> Vec<InstalledBrowser> {
     let workspace = NSWorkspace::sharedWorkspace();
     let mut candidates: Vec<BrowserBundle> = Vec::new();

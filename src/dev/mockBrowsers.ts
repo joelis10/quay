@@ -22,6 +22,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "chromium",
     icon: ICONS.arc,
     capability: "sites",
+    needsRestart: false,
   },
   {
     appId: "org.mozilla.firefox",
@@ -29,6 +30,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "firefox",
     icon: ICONS.firefox,
     capability: "sites",
+    needsRestart: false,
   },
   {
     appId: "com.google.Chrome",
@@ -36,6 +38,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "chromium",
     icon: ICONS.chrome,
     capability: "sites",
+    needsRestart: false,
   },
   {
     appId: "net.imput.helium",
@@ -43,6 +46,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "chromium",
     icon: ICONS.helium,
     capability: "sites",
+    needsRestart: false,
   },
   {
     appId: "org.ladybird.Ladybird",
@@ -50,6 +54,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "ladybird",
     icon: null,
     capability: "titlesOnly",
+    needsRestart: false,
   },
   {
     appId: "com.apple.Safari",
@@ -57,6 +62,7 @@ const BROWSERS: InstalledBrowserInfo[] = [
     kind: "safari",
     icon: ICONS.safari,
     capability: "sites",
+    needsRestart: false,
   },
 ];
 
@@ -74,6 +80,7 @@ export function mockInstalledBrowsers(
       kind: "chromium",
       icon: null,
       capability: "sites",
+      needsRestart: false,
     });
   }
   return list;
