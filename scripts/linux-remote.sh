@@ -32,10 +32,12 @@ remote_env='export PATH="$HOME/.local/quay-node/bin:$HOME/.cargo/bin:$PATH"
 export DISPLAY="${DISPLAY:-:0}" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export CARGO_BUILD_JOBS='"$JOBS"' CARGO_TERM_COLOR=never'
+export CARGO_BUILD_JOBS='"$JOBS"' CARGO_TERM_COLOR=never
+mkdir -p "$HOME/.local/share/quay-dev"'
 
 # Runs the rest of the line inside a capped scope at low priority.
-capped="systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=512M -p CPUQuota=$CPU_QUOTA nice -n 10"
+# One capped job at a time across all trees: later jobs wait (up to 20 min).
+capped="flock -w 1200 \$HOME/.local/share/quay-dev/remote.lock systemd-run --user --scope -q -p MemoryMax=$MEM_MAX -p MemorySwapMax=512M -p CPUQuota=$CPU_QUOTA nice -n 10"
 
 # Fails (exit 3) when free memory or load says the laptop is too busy.
 guard='free_mb=$(( $(grep MemAvailable /proc/meminfo | tr -s " " | cut -d" " -f2) / 1024 ))
