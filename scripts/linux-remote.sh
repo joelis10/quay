@@ -69,7 +69,31 @@ fi"
 
 stop_dev() {
   rsh "systemctl --user stop quay-dev.scope quay-dev-watchdog.service 2>/dev/null
-pkill -f '$REMOTE_DIR/target/debug/quay-app' 2>/dev/null; pkill -f 'tauri dev' 2>/dev/null; pkill -f 'vite.*1420' 2>/dev/null; true"
+pkill -f '$REMOTE_DIR/target/debug/quay-app' 2>/dev/null; pkill -f 'tauri dev' 2>/dev/null; pkill -f 'vite.*1420' 2>/dev/null; pkill -f '$REMOTE_DIR/node_modules/.bin/vite' 2>/dev/null; pkill -f '$REMOTE_DIR/node_modules/vite/' 2>/dev/null; true"
+}
+
+# Watchdog: while the dev scope runs, stop it and bring the installed app back
+# when free memory falls too low. Sent as a file so no quoting is involved.
+install_watchdog() {
+  ssh "$HOST" 'mkdir -p ~/.local/share/quay-dev && cat > ~/.local/share/quay-dev/watchdog.sh && chmod +x ~/.local/share/quay-dev/watchdog.sh' <<'WATCH'
+#!/usr/bin/env bash
+# Waits up to 60 s for the dev scope, then checks free memory every 10 s
+# while it runs. Exits when the scope ends. Args: stop-below-MB, log file.
+stop_below=$1; log=$2; unit=${3:-quay-dev.scope}
+for _ in $(seq 1 30); do systemctl --user is-active -q "$unit" && break; sleep 2; done
+while systemctl --user is-active -q "$unit"; do
+  free_mb=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 ))
+  if [ "$free_mb" -lt "$stop_below" ]; then
+    echo "watchdog: free memory ${free_mb} MB, stopping dev" >> "$log"
+    systemctl --user stop "$unit"
+    if [ -z "$QUAY_WATCHDOG_DRY" ] && [ -x /usr/bin/quay-app ]; then
+      setsid /usr/bin/quay-app >/dev/null 2>&1 < /dev/null &
+    fi
+    exit 0
+  fi
+  sleep 10
+done
+WATCH
 }
 
 # Only the installed app: its executable is /usr/bin/quay-app.
@@ -87,37 +111,19 @@ case "${1:-}" in
   dev)
     sync_tree "${2:-}"
     stop_dev
+    install_watchdog
     stop_installed
     rsh "$remote_env
 $guard
 cd $REMOTE_DIR
 nohup setsid systemd-run --user --scope -q --unit=quay-dev -p MemoryMax=$MEM_MAX -p MemorySwapMax=512M -p CPUQuota=$CPU_QUOTA nice -n 10 npm run tauri dev > tauri.log 2>&1 < /dev/null &
-# Watchdog: if free memory falls too low, stop dev and bring the installed app back.
-mkdir -p \$HOME/.local/share/quay-dev
-cat > \$HOME/.local/share/quay-dev/watchdog.sh <<'WATCH'
-#!/usr/bin/env bash
-# Waits up to 60 s for the dev scope, then checks free memory every 10 s
-# while it runs. Exits when the scope ends.
-stop_below=\$1; log=\$2
-for _ in \$(seq 1 30); do systemctl --user is-active -q quay-dev.scope && break; sleep 2; done
-while systemctl --user is-active -q quay-dev.scope; do
-  free_mb=\$(( \$(awk '/MemAvailable/ {print \$2}' /proc/meminfo) / 1024 ))
-  if [ \$free_mb -lt \$stop_below ]; then
-    echo "watchdog: free memory \${free_mb} MB, stopping dev" >> "\$log"
-    systemctl --user stop quay-dev.scope
-    [ -x /usr/bin/quay-app ] && setsid /usr/bin/quay-app >/dev/null 2>&1 < /dev/null &
-    exit 0
-  fi
-  sleep 10
-done
-WATCH
-chmod +x \$HOME/.local/share/quay-dev/watchdog.sh
 systemctl --user reset-failed quay-dev-watchdog.service 2>/dev/null
 systemd-run --user -q --unit=quay-dev-watchdog \$HOME/.local/share/quay-dev/watchdog.sh $STOP_FREE_MB \$HOME/$REMOTE_DIR/tauri.log
 echo 'tauri dev started (capped); log: ~/$REMOTE_DIR/tauri.log'"
     ;;
   stop) stop_dev; sleep 1; start_installed; echo stopped ;;
   log) rsh "tail -n ${2:-40} $REMOTE_DIR/tauri.log" ;;
+  install-watchdog) install_watchdog; echo "watchdog installed" ;;
   health) rsh "grep -E 'MemAvailable|SwapFree' /proc/meminfo; cat /proc/loadavg; systemctl --user is-active quay-dev.scope quay-dev-watchdog.service 2>/dev/null" ;;
   run)
     shift
