@@ -3338,6 +3338,7 @@ name = "quay-platform"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "futures",
  "keyring",
  "libc",
  "objc2",

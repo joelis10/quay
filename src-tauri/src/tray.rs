@@ -648,7 +648,7 @@ fn ensure_popover<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
     if let Some(window) = app.get_webview_window(TRAY_WINDOW) {
         return Ok(window);
     }
-    let window = WebviewWindowBuilder::new(app, TRAY_WINDOW, WebviewUrl::App("index.html?view=tray".into()))
+    let builder = WebviewWindowBuilder::new(app, TRAY_WINDOW, WebviewUrl::App("index.html?view=tray".into()))
         .title("Quay tracking")
         .inner_size(POPOVER_WIDTH, POPOVER_HEIGHT)
         .resizable(false)
@@ -659,10 +659,15 @@ fn ensure_popover<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
         .skip_taskbar(true)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
-        .visible(false)
-        .focused(false)
-        .shadow(true)
-        .build()?;
+        .visible(false);
+    // tao on Linux derives the X11 accept-focus flag from the initial focus
+    // flag and only restores it after the first draw. The popover is created
+    // hidden, so building it with `focused(false)` leaves Muffin refusing
+    // focus on the first show; keep the default initial focus flag on Linux
+    // and keep the previous setting on the other platforms.
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.focused(false);
+    let window = builder.shadow(true).build()?;
     #[cfg(target_os = "macos")]
     match window.ns_window() {
         Ok(pointer) => {

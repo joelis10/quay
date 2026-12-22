@@ -35,6 +35,7 @@ multiple_unsafe_ops_per_block = "deny"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+futures.workspace = true
 x11rb = { version = "0.13", default-features = false, features = ["screensaver"] }
 zbus = "5"
 

@@ -796,7 +796,9 @@ export function NotificationsSettings() {
             ) : denied ? (
               <span className="notif-perm-line">
                 <span className="tag danger" role="status">
-                  Notifications are turned off for Quay in System Settings
+                  {platform === "macos"
+                    ? "Notifications are turned off for Quay in System Settings"
+                    : "Notifications are turned off for Quay in your notification settings"}
                 </span>
                 <button type="button" className="btn ghost sm" onClick={openPermissionSettings}>
                   Open Notification Settings

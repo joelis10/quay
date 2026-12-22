@@ -1,6 +1,6 @@
-//! Non-macOS notification stub. Linux delivery (libnotify/notify-rust with a
-//! default action) and the Windows path will slot in behind the same
-//! `Notifier` trait; callers already handle `Unsupported`.
+//! Notification stub for platforms other than macOS and Linux. The Windows
+//! path will slot in behind the same `Notifier` trait; callers already handle
+//! `Unsupported`.
 
 use super::{ClickHandler, DesktopNotification, Notifier, NotifyError, PermissionState};
 
