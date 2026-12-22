@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Whether the OS lets Quay read window titles and browser pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1046,6 +1047,9 @@ mod platform;
 #[derive(Debug)]
 pub struct ActivityWatcher {
     inner: platform::Watcher,
+    read_browser_sites: AtomicBool,
+    disabled_browsers: Mutex<Vec<String>>,
+    stale_recovery: Mutex<Option<bool>>,
 }
 
 impl Default for ActivityWatcher {
@@ -1057,7 +1061,12 @@ impl Default for ActivityWatcher {
 impl ActivityWatcher {
     #[must_use]
     pub fn new() -> Self {
-        Self { inner: platform::Watcher::new() }
+        Self {
+            inner: platform::Watcher::new(),
+            read_browser_sites: AtomicBool::new(false),
+            disabled_browsers: Mutex::new(Vec::new()),
+            stale_recovery: Mutex::new(None),
+        }
     }
 
     /// Whether this platform's tracker exists yet.
@@ -1084,11 +1093,55 @@ impl ActivityWatcher {
         self.inner.open_accessibility_settings()
     }
 
-    /// Linux: enables or disables reading browser addresses through the
-    /// accessibility bus while recording (and reconciles the runtime flags).
+    /// Linux: enables or disables Firefox/Zen address reading through the
+    /// accessibility bus while recording (and reconciles the desktop flag).
     /// No-op on platforms that read pages another way.
     pub fn set_read_browser_sites(&self, enabled: bool) {
+        self.read_browser_sites.store(enabled, Ordering::SeqCst);
         self.inner.set_read_browser_sites(enabled);
+    }
+
+    /// Browsers switched off in Settings. The Linux watcher never calls any
+    /// AT-SPI read for these app ids.
+    pub fn set_disabled_browsers(&self, disabled: &[String]) {
+        let mut normalized: Vec<String> =
+            disabled.iter().map(|id| id.trim().to_ascii_lowercase()).filter(|id| !id.is_empty()).collect();
+        normalized.sort();
+        normalized.dedup();
+        *self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner) = normalized.clone();
+        self.inner.set_disabled_browsers(&normalized);
+    }
+
+    /// Persists/clears the ownership marker when Quay turns the Linux desktop
+    /// accessibility switch on/off. The listener returns false if the store
+    /// write failed, in which case Quay does not change the setting.
+    pub fn set_a11y_ownership_listener(&self, listener: Arc<dyn Fn(bool) -> bool + Send + Sync>) {
+        self.inner.set_a11y_ownership_listener(listener);
+    }
+
+    /// Startup repair for a persisted ownership marker: restore immediately
+    /// when not recording, or defer adoption to the first activation.
+    pub fn restore_stale_a11y_ownership(&self, restore_now: bool) {
+        *self.stale_recovery.lock().unwrap_or_else(PoisonError::into_inner) = Some(restore_now);
+        self.inner.restore_stale_a11y_ownership(restore_now);
+    }
+
+    /// Last configured Firefox/Zen switch value seen by this watcher.
+    #[must_use]
+    pub fn read_browser_sites_enabled(&self) -> bool {
+        self.read_browser_sites.load(Ordering::SeqCst)
+    }
+
+    /// Configured disabled browser app ids (normalised).
+    #[must_use]
+    pub fn disabled_browsers_snapshot(&self) -> Vec<String> {
+        self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Last stale-ownership recovery decision requested on this watcher.
+    #[must_use]
+    pub fn stale_recovery_requested(&self) -> Option<bool> {
+        *self.stale_recovery.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Seconds since the last keyboard or mouse input, or why that could not

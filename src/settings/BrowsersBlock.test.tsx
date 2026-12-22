@@ -416,44 +416,45 @@ describe("Settings › Tracking › Browsers", () => {
           browsers.map((browser) => ({
             ...browser,
             capability:
-              settings.readBrowserSites &&
-              (browser.kind === "chromium" || browser.kind === "firefox")
-                ? "sites"
-                : "titlesOnly",
+              settings.readBrowserSites && browser.kind === "firefox" ? "sites" : "titlesOnly",
           })),
         ),
       }),
     );
     renderBlock();
     const toggle = (await screen.findByRole("switch", {
-      name: "Read sites in browsers",
+      name: "Read sites in Firefox and Zen",
     })) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
+    expect(screen.getByText("Read sites in Firefox and Zen")).toBeTruthy();
     expect(
       screen.getByText(
-        "Quay turns on the accessibility interface for this session to read the address bar.",
+        /Quay turns on your desktop's accessibility support while tracking, which other apps may also use\./,
       ),
     ).toBeTruthy();
-    expect(
-      screen.getByText(/Browsers opened before switching it on need a restart\. Other apps may use a little\s+more memory\./),
-    ).toBeTruthy();
+    expect(screen.getByText("Restart Firefox or Zen after switching this on.")).toBeTruthy();
 
     const chromeRow = screen.getByText("Google Chrome").closest("tr") as HTMLElement;
     expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
-      "Turn on Read sites in browsers",
+      "Chromium browsers on Linux yet",
+    );
+    const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
+    expect(within(firefoxRow).getByText("Titles only").getAttribute("title")).toContain(
+      "Turn on Read sites in Firefox and Zen",
     );
 
     fireEvent.click(toggle);
     await waitFor(() => expect(mocks.setReadBrowserSites).toHaveBeenCalledWith(true));
     await waitFor(() => expect(toggle.checked).toBe(true));
     await waitFor(() =>
-      expect(within(chromeRow).getByText("Sites").getAttribute("title")).toContain(
-        "accessibility interface",
+      expect(within(firefoxRow).getByText("Sites").getAttribute("title")).toContain(
+        "accessibility support",
       ),
     );
-    expect(within(chromeRow).getByText("Sites")).toBeTruthy();
-    const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
-    expect(within(firefoxRow).getByText("Sites")).toBeTruthy();
+    // Chromium stays titles-only on Linux even with the setting on.
+    expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
+      "Chromium browsers on Linux yet",
+    );
     const orionRow = screen.getByText("Orion").closest("tr") as HTMLElement;
     expect(within(orionRow).getByText("Titles only")).toBeTruthy();
     await waitFor(() => expect(mocks.installedBrowsers).toHaveBeenLastCalledWith(false));
@@ -462,14 +463,14 @@ describe("Settings › Tracking › Browsers", () => {
   it("hides Read sites in browsers on macOS and reverts a failed Linux save", async () => {
     renderBlock();
     await screen.findByText("Safari");
-    expect(screen.queryByLabelText("Read sites in browsers")).toBeNull();
+    expect(screen.queryByLabelText("Read sites in Firefox and Zen")).toBeNull();
 
     cleanup();
     mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
     nextSaveError = "could not save";
     renderBlock();
     const toggle = (await screen.findByRole("switch", {
-      name: "Read sites in browsers",
+      name: "Read sites in Firefox and Zen",
     })) as HTMLInputElement;
     fireEvent.click(toggle);
     await waitFor(() => expect(mocks.setReadBrowserSites).toHaveBeenCalledWith(true));
@@ -478,7 +479,22 @@ describe("Settings › Tracking › Browsers", () => {
     expect(settings.readBrowserSites).toBe(false);
   });
 
-  it("shows Restart to read sites for a running browser without an address bar", async () => {
+  it("shows a loading state until the platform is known, then the Linux control", async () => {
+    let resolvePlatform: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      resolvePlatform = resolve;
+    });
+    mocks.appInfo.mockImplementationOnce(() => pending);
+    renderBlock();
+    expect(document.querySelector(".ts-read-sites-loading")?.getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByLabelText("Read sites in Firefox and Zen")).toBeNull();
+    resolvePlatform({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
+    const toggle = await screen.findByRole("switch", { name: "Read sites in Firefox and Zen" });
+    expect(toggle).toBeTruthy();
+    expect(document.querySelector(".ts-read-sites-loading")).toBeNull();
+  });
+
+  it("shows Restart to read sites only for Firefox, never Chromium", async () => {
     mocks.appInfo.mockResolvedValue({ status: "ok", data: { version: "0.1.0", platform: "linux" } });
     settings.readBrowserSites = true;
     browsers = [
@@ -487,7 +503,7 @@ describe("Settings › Tracking › Browsers", () => {
         name: "Google Chrome",
         kind: "chromium",
         icon: null,
-        capability: "sites",
+        capability: "titlesOnly",
         needsRestart: true,
       },
       {
@@ -496,16 +512,25 @@ describe("Settings › Tracking › Browsers", () => {
         kind: "firefox",
         icon: null,
         capability: "sites",
+        needsRestart: true,
+      },
+      {
+        appId: "app.zen_browser.zen",
+        name: "Zen",
+        kind: "firefox",
+        icon: null,
+        capability: "sites",
         needsRestart: false,
       },
     ];
     renderBlock();
     const chromeRow = (await screen.findByText("Google Chrome")).closest("tr") as HTMLElement;
-    const restart = within(chromeRow).getByText("Restart to read sites");
-    expect(restart).toBeTruthy();
-    expect(restart.getAttribute("title")).toContain("Restart it to read the page address");
+    expect(within(chromeRow).getByText("Titles only")).toBeTruthy();
+    expect(within(chromeRow).queryByText("Restart to read sites")).toBeNull();
     const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
-    expect(within(firefoxRow).getByText("Sites")).toBeTruthy();
-    expect(chromeRow.textContent).not.toContain("Sites");
+    const restart = within(firefoxRow).getByText("Restart to read sites");
+    expect(restart.getAttribute("title")).toContain("Restart it to read the page address");
+    const zenRow = screen.getByText("Zen").closest("tr") as HTMLElement;
+    expect(within(zenRow).getByText("Sites")).toBeTruthy();
   });
 });

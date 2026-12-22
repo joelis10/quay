@@ -257,6 +257,9 @@ impl Watcher {
 
     /// Linux-only setting; macOS reads browser URLs through Accessibility.
     pub fn set_read_browser_sites(&self, _enabled: bool) {}
+    pub fn set_disabled_browsers(&self, _disabled: &[String]) {}
+    pub fn set_a11y_ownership_listener(&self, _listener: Arc<dyn Fn(bool) -> bool + Send + Sync>) {}
+    pub fn restore_stale_a11y_ownership(&self, _restore_now: bool) {}
 
     #[must_use]
     pub fn idle_state(&self) -> IdleState {

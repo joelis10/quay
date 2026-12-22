@@ -66,9 +66,10 @@ pub fn installed_browsers() -> Vec<InstalledBrowser> {
     platform::installed_browsers()
 }
 
-/// Browser app ids that are running on the accessibility bus but can't expose
-/// an address bar yet (opened before "Read sites in browsers" was switched on
-/// on Linux). Empty on platforms without the AT-SPI reader.
+/// Firefox-family browser app ids that are running on the accessibility bus
+/// but can't expose an address bar yet (opened before "Read sites in Firefox
+/// and Zen" was switched on in Linux). Empty on platforms without the AT-SPI
+/// reader.
 #[must_use]
 pub fn browsers_needing_restart(browsers: &[InstalledBrowser]) -> Vec<String> {
     platform::browsers_needing_restart(browsers)

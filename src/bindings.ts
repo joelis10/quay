@@ -422,8 +422,8 @@ export const commands = {
 	 */
 	setDisabledBrowsers: (browsers: string[], options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_disabled_browsers", { browsers }, options)),
 	/**
-	 * Saves only the Linux "Read sites in browsers" switch and returns the
-	 * updated settings, leaving every other setting untouched.
+	 * Saves only the Linux "Read sites in Firefox and Zen" switch and returns
+	 * the updated settings, leaving every other setting untouched.
 	 */
 	setReadBrowserSites: (enabled: boolean, options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_read_browser_sites", { enabled }, options)),
 	/**
@@ -1017,9 +1017,9 @@ export type InstalledBrowserInfo = {
 	icon?: string | null,
 	capability: BrowserCapability,
 	/**
-	 *  Linux: the browser is running on the accessibility bus without a
-	 *  readable address bar yet (opened before "Read sites in browsers" was
-	 *  switched on), so it needs a restart.
+	 *  Linux Firefox family: the browser is running on the accessibility bus
+	 *  without a readable address bar yet (opened before "Read sites in
+	 *  Firefox and Zen" was switched on), so it needs a restart.
 	 */
 	needsRestart: boolean,
 };
@@ -1863,8 +1863,9 @@ export type TrackingSettings = {
 	 */
 	disabledBrowsers?: string[],
 	/**
-	 *  Linux: read browser addresses through the AT-SPI accessibility
-	 *  interface while recording. Absent in older saved settings (off).
+	 *  Linux: read Firefox/Zen addresses through AT-SPI while tracking.
+	 *  Turns on the desktop's persisted accessibility support while
+	 *  recording. Absent in older saved settings (off).
 	 */
 	readBrowserSites?: boolean,
 };

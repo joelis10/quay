@@ -13,6 +13,8 @@ pub mod app_visibility;
 mod atspi_linux;
 #[cfg(any(target_os = "linux", test))]
 mod atspi_tree;
+#[cfg(any(target_os = "linux", test))]
+mod browser_read;
 pub mod browsers;
 pub mod notifications;
 pub mod secrets;

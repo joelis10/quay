@@ -164,10 +164,12 @@ impl Default for ScanBudget {
     }
 }
 
-/// One address-bar candidate found in the toolbar.
+/// One address-bar candidate found in the toolbar, with its frame so cache
+/// hits can re-check frame private signals.
 #[derive(Debug, Clone)]
 pub(crate) struct AddressMatch<N> {
     pub node: N,
+    pub frame: Option<N>,
 }
 
 /// Outcome of searching an application tree.
@@ -196,6 +198,14 @@ pub(crate) fn window_marks_private(kind: BrowserKind, title: &str) -> bool {
         // are still respected so a private title never records a page.
         BrowserKind::WebKit | BrowserKind::Ladybird => title_marks_private(title),
     }
+}
+
+/// Private-signal re-check for a cached address read: both the window title
+/// and the accessible frame name are checked again before trusting cached
+/// text.
+#[must_use]
+pub(crate) fn cached_reading_is_private(kind: BrowserKind, title: &str, frame_name: &str) -> bool {
+    window_marks_private(kind, title) || window_marks_private(kind, frame_name)
 }
 
 /// Known address-bar accessible names used only as a tiebreak when a toolbar
@@ -247,52 +257,61 @@ fn normalize_compact(text: &str) -> String {
     text.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// Candidate names for matching a browser's accessible application by name
-/// when the X11 PID doesn't match (Flatpak sandbox PIDs differ, for example).
-/// Covers `net.imput.helium`, `google-chrome`, `org.mozilla.firefox`,
-/// `app.zen_browser.zen`, `com.kagi.Orion` and `com.kagi.OrionGtk`.
+/// Known Firefox-family accessible display names, grouped by app id family.
+/// Matching is exact after normalisation: no prefix matching.
+fn known_display_names(app_id: &str) -> &'static [&'static str] {
+    let id = app_id.trim().to_ascii_lowercase();
+    if id.contains("firefox") {
+        &["firefox", "firefox esr", "firefox developer edition", "firefox nightly"]
+    } else if id.contains("zen") {
+        &["zen", "zen browser"]
+    } else if id.contains("librewolf") {
+        &["librewolf"]
+    } else if id.contains("waterfox") {
+        &["waterfox"]
+    } else if id.contains("floorp") {
+        &["floorp"]
+    } else {
+        &[]
+    }
+}
+
+/// Exact normalised candidate names for matching a browser's accessible
+/// application when the X11 PID doesn't match (Flatpak sandbox PIDs differ):
+/// the app id, its last dotted component, the supplied display/WM_CLASS name,
+/// or a known browser display name for that family. No prefix matching.
+fn push_candidate(out: &mut Vec<String>, raw: &str) {
+    let normalized = normalize_compact(raw);
+    if normalized.len() >= 2 && !out.contains(&normalized) {
+        out.push(normalized);
+    }
+}
+
 #[must_use]
 pub(crate) fn app_name_candidates(app_id: &str, app_name: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut push = |raw: &str| {
-        let normalized = normalize_compact(raw);
-        if normalized.len() >= 2 && !out.contains(&normalized) {
-            out.push(normalized);
+    push_candidate(&mut out, app_id);
+    let id = app_id.trim();
+    if !id.is_empty() {
+        let trimmed = id.strip_suffix(".desktop").unwrap_or(id);
+        if let Some(last) = trimmed.rsplit('.').next() {
+            push_candidate(&mut out, last);
         }
-    };
-    for raw in [app_id, app_name] {
-        if raw.trim().is_empty() {
-            continue;
-        }
-        push(raw);
-        if let Some(last) = raw.trim_end_matches(".desktop").rsplit('.').next() {
-            push(last);
-        }
-        for part in raw.split(['.', '-', '_', ' ']) {
-            if part.len() >= 3 {
-                push(part);
-            }
-        }
+    }
+    push_candidate(&mut out, app_name);
+    for known in known_display_names(app_id) {
+        push_candidate(&mut out, known);
     }
     out
 }
 
-/// Matches an accessible application's Name against the candidate names.
+/// Exact normalised match against the candidate list. Deliberately no prefix
+/// matching, so `OrionGtk` does not match `Orion` and `Firefox Beta` does not
+/// match `Firefox`.
 #[must_use]
 pub(crate) fn app_name_matches(accessible_name: &str, candidates: &[String]) -> bool {
     let accessible = normalize_compact(accessible_name);
-    if accessible.len() < 2 {
-        return false;
-    }
-    candidates.iter().any(|candidate| {
-        if candidate.len() < 2 {
-            return false;
-        }
-        accessible == *candidate
-            || (accessible.len() >= 3
-                && candidate.len() >= 3
-                && (accessible.starts_with(candidate.as_str()) || candidate.starts_with(accessible.as_str())))
-    })
+    accessible.len() >= 2 && candidates.iter().any(|candidate| candidate == &accessible)
 }
 
 fn has_state(states: &[u32], bit: usize) -> bool {
@@ -303,14 +322,26 @@ fn is_editable(node: &impl AtspiNode, budget: &ScanBudget) -> bool {
     if budget.expired() {
         return false;
     }
-    node.states().is_ok_and(|states| has_state(&states, STATE_EDITABLE))
+    match node.states() {
+        Ok(states) => has_state(&states, STATE_EDITABLE),
+        Err(_) => {
+            budget.mark_cut_short();
+            false
+        }
+    }
 }
 
 fn is_active_frame(node: &impl AtspiNode, budget: &ScanBudget) -> bool {
     if budget.expired() {
         return false;
     }
-    node.states().is_ok_and(|states| has_state(&states, STATE_ACTIVE) || has_state(&states, STATE_FOCUSED))
+    match node.states() {
+        Ok(states) => has_state(&states, STATE_ACTIVE) || has_state(&states, STATE_FOCUSED),
+        Err(_) => {
+            budget.mark_cut_short();
+            false
+        }
+    }
 }
 
 /// Searches an accessible application for the address bar in its active
@@ -356,6 +387,7 @@ fn scan_app<N: AtspiNode>(
     let app_children = match app.children() {
         Ok(children) => children,
         Err(_) => {
+            budget.mark_cut_short();
             finish(&mut scan, budget);
             return scan;
         }
@@ -370,13 +402,23 @@ fn scan_app<N: AtspiNode>(
             break;
         }
         let Ok(role) = child.role() else {
-            continue;
+            budget.mark_cut_short();
+            break;
         };
         if role != AtspiRole::Frame {
             continue;
         }
-        let name = child.name().unwrap_or_default();
+        let name = match child.name() {
+            Ok(name) => name,
+            Err(_) => {
+                budget.mark_cut_short();
+                break;
+            }
+        };
         let active = is_active_frame(&child, budget);
+        if budget.cut_short() {
+            break;
+        }
         frames.push((child, active, name));
     }
     if budget.cut_short() {
@@ -421,7 +463,10 @@ fn scan_frame<N: AtspiNode>(
     // Find the toolbar(s) inside the frame without entering web content.
     let frame_children = match frame.children() {
         Ok(children) => children,
-        Err(_) => return,
+        Err(_) => {
+            budget.mark_cut_short();
+            return;
+        }
     };
     let mut stack: Vec<(N, usize)> = frame_children.into_iter().rev().map(|node| (node, 1)).collect();
     while let Some((node, depth)) = stack.pop() {
@@ -429,13 +474,20 @@ fn scan_frame<N: AtspiNode>(
             break;
         }
         let Ok(role) = node.role() else {
-            continue;
+            budget.mark_cut_short();
+            break;
         };
         if role == AtspiRole::DocumentWeb {
             continue;
         }
         if role == AtspiRole::ToolBar {
             scan_toolbar(kind, &node, budget, scan);
+            if scan.address.is_some()
+                && let Some(address) = scan.address.as_mut()
+                && address.frame.is_none()
+            {
+                address.frame = Some(frame.clone());
+            }
             if scan.private || scan.address.is_some() || budget.cut_short() {
                 break;
             }
@@ -444,14 +496,20 @@ fn scan_frame<N: AtspiNode>(
         if depth >= ATSPI_DEPTH_LIMIT {
             continue;
         }
-        if let Ok(children) = node.children() {
-            let remaining = budget.remaining_nodes();
-            let take = children.len().min(remaining.saturating_add(1));
-            if children.len() > remaining {
-                budget.mark_cut_short();
+        match node.children() {
+            Ok(children) => {
+                let remaining = budget.remaining_nodes();
+                let take = children.len().min(remaining.saturating_add(1));
+                if children.len() > remaining {
+                    budget.mark_cut_short();
+                }
+                for child in children.into_iter().take(take).rev() {
+                    stack.push((child, depth + 1));
+                }
             }
-            for child in children.into_iter().take(take).rev() {
-                stack.push((child, depth + 1));
+            Err(_) => {
+                budget.mark_cut_short();
+                break;
             }
         }
     }
@@ -490,7 +548,10 @@ fn choose_frame<N>(frames: Vec<(N, bool, String)>, title: &str) -> Option<(N, bo
 fn scan_toolbar<N: AtspiNode>(kind: BrowserKind, toolbar: &N, budget: &ScanBudget, scan: &mut TreeScan<N>) {
     let children = match toolbar.children() {
         Ok(children) => children,
-        Err(_) => return,
+        Err(_) => {
+            budget.mark_cut_short();
+            return;
+        }
     };
     let mut first: Option<AddressMatch<N>> = None;
     let mut named: Option<AddressMatch<N>> = None;
@@ -500,7 +561,8 @@ fn scan_toolbar<N: AtspiNode>(kind: BrowserKind, toolbar: &N, budget: &ScanBudge
             break;
         }
         let Ok(role) = node.role() else {
-            continue;
+            budget.mark_cut_short();
+            break;
         };
         if matches!(role, AtspiRole::DocumentWeb | AtspiRole::ToolBar) {
             continue;
@@ -508,21 +570,37 @@ fn scan_toolbar<N: AtspiNode>(kind: BrowserKind, toolbar: &N, budget: &ScanBudge
         if kind == BrowserKind::Chromium
             && depth == 1
             && matches!(role, AtspiRole::Button | AtspiRole::ToggleButton)
-            && let Ok(name) = node.name()
-            && chromium_private_label(&name)
         {
-            scan.private = true;
-            return;
+            match node.name() {
+                Ok(name) if chromium_private_label(&name) => {
+                    scan.private = true;
+                    return;
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    budget.mark_cut_short();
+                    break;
+                }
+            }
         }
         if matches!(role, AtspiRole::Entry | AtspiRole::ComboBox) {
             let editable = is_editable(&node, budget);
+            if budget.cut_short() {
+                break;
+            }
             if editable {
-                let name = node.name().ok();
-                if named.is_none() && name.as_deref().is_some_and(is_known_address_name) {
-                    named = Some(AddressMatch { node: node.clone() });
+                let name = match node.name() {
+                    Ok(name) => name,
+                    Err(_) => {
+                        budget.mark_cut_short();
+                        break;
+                    }
+                };
+                if named.is_none() && is_known_address_name(&name) {
+                    named = Some(AddressMatch { node: node.clone(), frame: None });
                 }
                 if first.is_none() {
-                    first = Some(AddressMatch { node });
+                    first = Some(AddressMatch { node, frame: None });
                 }
                 continue;
             }
@@ -530,13 +608,19 @@ fn scan_toolbar<N: AtspiNode>(kind: BrowserKind, toolbar: &N, budget: &ScanBudge
         if depth >= ATSPI_DEPTH_LIMIT {
             continue;
         }
-        if let Ok(grandchildren) = node.children() {
-            let remaining = budget.remaining_nodes();
-            if grandchildren.len() > remaining {
-                budget.mark_cut_short();
+        match node.children() {
+            Ok(grandchildren) => {
+                let remaining = budget.remaining_nodes();
+                if grandchildren.len() > remaining {
+                    budget.mark_cut_short();
+                }
+                for child in grandchildren.into_iter().take(remaining.saturating_add(1)).rev() {
+                    stack.push((child, depth + 1));
+                }
             }
-            for child in grandchildren.into_iter().take(remaining.saturating_add(1)).rev() {
-                stack.push((child, depth + 1));
+            Err(_) => {
+                budget.mark_cut_short();
+                break;
             }
         }
     }
@@ -550,8 +634,15 @@ fn scan_toolbar<N: AtspiNode>(kind: BrowserKind, toolbar: &N, budget: &ScanBudge
 /// Chromium's elided omnibox text on macOS.
 pub(crate) fn page_from_address<N: AtspiNode>(
     address: &AddressMatch<N>,
+    budget: &ScanBudget,
 ) -> Result<Option<BrowserPage>, AtspiError> {
-    let text = address.node.text()?;
+    let text = match address.node.text() {
+        Ok(text) => text,
+        Err(_) => {
+            budget.mark_cut_short();
+            return Err(AtspiError);
+        }
+    };
     Ok(browser_page_from_omnibox(&text))
 }
 
@@ -566,11 +657,21 @@ mod tests {
         text: String,
         states: Vec<u32>,
         children: Vec<FakeNode>,
+        fail_role: bool,
+        fail_text: bool,
     }
 
     impl FakeNode {
         fn new(role: AtspiRole) -> Self {
-            Self { role, name: String::new(), text: String::new(), states: Vec::new(), children: Vec::new() }
+            Self {
+                role,
+                name: String::new(),
+                text: String::new(),
+                states: Vec::new(),
+                children: Vec::new(),
+                fail_role: false,
+                fail_text: false,
+            }
         }
         fn name(mut self, name: &str) -> Self {
             self.name = name.into();
@@ -596,11 +697,19 @@ mod tests {
             self.states.push(1_u32 << STATE_EDITABLE);
             self
         }
+        fn fail_role(mut self) -> Self {
+            self.fail_role = true;
+            self
+        }
+        fn fail_text(mut self) -> Self {
+            self.fail_text = true;
+            self
+        }
     }
 
     impl AtspiNode for FakeNode {
         fn role(&self) -> Result<AtspiRole, AtspiError> {
-            Ok(self.role)
+            if self.fail_role { Err(AtspiError) } else { Ok(self.role) }
         }
         fn name(&self) -> Result<String, AtspiError> {
             Ok(self.name.clone())
@@ -612,7 +721,7 @@ mod tests {
             Ok(self.states.clone())
         }
         fn text(&self) -> Result<String, AtspiError> {
-            Ok(self.text.clone())
+            if self.fail_text { Err(AtspiError) } else { Ok(self.text.clone()) }
         }
     }
 
@@ -665,7 +774,7 @@ mod tests {
         let address = scan.address.expect("omnibox entry");
         assert_eq!(AtspiNode::role(&address.node).unwrap(), AtspiRole::Entry);
         assert_eq!(AtspiNode::name(&address.node).unwrap(), "Address and search bar");
-        let page = page_from_address(&address).expect("text read").expect("page");
+        let page = page_from_address(&address, &budget).expect("text read").expect("page");
         assert_eq!(page.url.as_deref(), Some("https://example.com/page"));
         assert_eq!(page.site.as_deref(), Some("example.com"));
     }
@@ -678,7 +787,7 @@ mod tests {
         assert!(!scan.private && !scan.cut_short);
         let address = scan.address.expect("URL bar");
         assert_eq!(AtspiNode::role(&address.node).unwrap(), AtspiRole::ComboBox);
-        let page = page_from_address(&address).expect("text read").expect("page");
+        let page = page_from_address(&address, &budget).expect("text read").expect("page");
         // Full path beyond the stored origin+path is dropped; query removed.
         assert_eq!(page.url.as_deref(), Some("https://docs.example.com/watch"));
         assert_eq!(page.site.as_deref(), Some("docs.example.com"));
@@ -691,14 +800,20 @@ mod tests {
         let scan = scan_for_address(BrowserKind::Chromium, "Beispiel - Chromium", &chromium, &budget);
         assert!(!scan.private && !scan.cut_short);
         let address = scan.address.expect("localised entry");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("example.com"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("example.com")
+        );
 
         let firefox = firefox_tree("Buscar o escribir dirección", "Página - Firefox");
         let budget = ScanBudget::new();
         let scan = scan_for_address(BrowserKind::Firefox, "Página - Firefox", &firefox, &budget);
         assert!(!scan.private && !scan.cut_short);
         let address = scan.address.expect("localised combo box");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("docs.example.com"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("docs.example.com")
+        );
     }
 
     #[test]
@@ -715,7 +830,10 @@ mod tests {
         let scan = scan_for_address(BrowserKind::Chromium, "Page - Chrome", &tree, &budget);
         let address = scan.address.expect("address tiebreak");
         assert_eq!(AtspiNode::name(&address.node).unwrap(), "Address and search bar");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("example.com"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("example.com")
+        );
 
         // With no known name the first editable field by position wins.
         let unknown = FakeNode::new(AtspiRole::Other).child(
@@ -728,7 +846,10 @@ mod tests {
         let budget = ScanBudget::new();
         let scan = scan_for_address(BrowserKind::Chromium, "Page - Chrome", &unknown, &budget);
         let address = scan.address.expect("first field");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("first.example"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("first.example")
+        );
     }
 
     #[test]
@@ -757,7 +878,10 @@ mod tests {
         let scan = scan_for_address(BrowserKind::Firefox, "Page - Firefox", &tree, &budget);
         let address = scan.address.expect("editable combo box");
         assert_eq!(AtspiNode::role(&address.node).unwrap(), AtspiRole::ComboBox);
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("editable.example"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("editable.example")
+        );
     }
 
     #[test]
@@ -822,6 +946,21 @@ mod tests {
     }
 
     #[test]
+    fn cached_reads_recheck_title_and_frame_private_signals() {
+        assert!(cached_reading_is_private(
+            BrowserKind::Firefox,
+            "Page — Mozilla Firefox — Private Browsing",
+            ""
+        ));
+        assert!(cached_reading_is_private(
+            BrowserKind::Firefox,
+            "Page - Firefox",
+            "Page — Mozilla Firefox — Private Browsing"
+        ));
+        assert!(!cached_reading_is_private(BrowserKind::Firefox, "Page - Firefox", "Page - Firefox"));
+    }
+
+    #[test]
     fn budget_exhaustion_fails_closed() {
         let toolbar = FakeNode::new(AtspiRole::ToolBar).child(
             FakeNode::new(AtspiRole::Entry).name("Address and search bar").text("example.com").editable(),
@@ -860,7 +999,10 @@ mod tests {
         let scan = scan_for_address_any_frame(BrowserKind::Chromium, &tree, &budget);
         assert!(!scan.cut_short && !scan.private);
         let address = scan.address.expect("unfocused window address bar");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("first.example"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("first.example")
+        );
 
         // The normal watcher search still refuses to guess between unmarked
         // frames without a matching title.
@@ -915,7 +1057,10 @@ mod tests {
         let budget = ScanBudget::new();
         let scan = scan_for_address(BrowserKind::Chromium, "Current", &tree, &budget);
         let address = scan.address.expect("active window field");
-        assert_eq!(page_from_address(&address).unwrap().unwrap().site.as_deref(), Some("current.example"));
+        assert_eq!(
+            page_from_address(&address, &budget).unwrap().unwrap().site.as_deref(),
+            Some("current.example")
+        );
 
         // Two unmarked frames with no matching title: never guess.
         let unmarked =
@@ -936,22 +1081,28 @@ mod tests {
     }
 
     #[test]
-    fn app_name_matching_covers_flatpak_and_known_browsers() {
+    fn app_name_matching_is_exact_against_id_last_component_or_known_display_name() {
         for (id, name, accessible) in [
-            ("net.imput.helium", "Helium", "Helium"),
-            ("google-chrome", "Google-chrome", "Google Chrome"),
             ("org.mozilla.firefox", "firefox", "Firefox"),
+            ("firefox-esr", "Firefox ESR", "Firefox ESR"),
+            ("org.mozilla.firefox", "Firefox", "Firefox Developer Edition"),
             ("app.zen_browser.zen", "zen", "Zen Browser"),
-            ("com.kagi.orion", "orion", "Orion"),
-            ("com.kagi.OrionGtk", "orion", "Orion"),
-            ("firefox", "firefox-esr", "Firefox ESR"),
+            ("app.zen-browser.zen", "Zen", "Zen"),
+            ("io.librewolf.librewolf", "LibreWolf", "LibreWolf"),
+            ("net.waterfox.waterfox", "Waterfox", "Waterfox"),
+            ("one.ablaze.floorp", "Floorp", "Floorp"),
         ] {
             let candidates = app_name_candidates(id, name);
             assert!(app_name_matches(accessible, &candidates), "id={id} name={name} accessible={accessible}");
         }
-        let candidates = app_name_candidates("com.microsoft.VSCode", "Code");
-        assert!(!app_name_matches("Helium", &candidates));
-        assert!(!app_name_matches("", &app_name_candidates("firefox", "Firefox")));
+        // Exact matching only: no prefix matches.
+        let firefox = app_name_candidates("org.mozilla.firefox", "Firefox");
+        assert!(!app_name_matches("Firefox Beta", &firefox));
+        let orion = app_name_candidates("com.kagi.OrionGtk", "OrionGtk");
+        assert!(!app_name_matches("Orion", &orion), "OrionGtk must not prefix-match Orion");
+        let chrome = app_name_candidates("google-chrome", "Google-chrome");
+        assert!(!app_name_matches("Google Chrome Extra", &chrome));
+        assert!(!app_name_matches("", &firefox));
     }
 
     #[test]
@@ -968,12 +1119,48 @@ mod tests {
     }
 
     #[test]
+    fn any_failed_node_call_marks_cut_short_and_fails_closed() {
+        let failing_tree = FakeNode::new(AtspiRole::Other).child(
+            FakeNode::new(AtspiRole::Frame)
+                .states(&[STATE_ACTIVE])
+                .child(FakeNode::new(AtspiRole::Other).fail_role()),
+        );
+        let budget = ScanBudget::new();
+        let scan = scan_for_address(BrowserKind::Firefox, "Page - Firefox", &failing_tree, &budget);
+        assert!(scan.cut_short);
+        assert!(scan.address.is_none());
+        assert!(budget.cut_short());
+
+        // A failed text call on the chosen address field also marks cut short
+        // and caches nothing, failing closed.
+        let text_failure = FakeNode::new(AtspiRole::Other).child(
+            FakeNode::new(AtspiRole::Frame).states(&[STATE_ACTIVE]).child(
+                FakeNode::new(AtspiRole::ToolBar).child(
+                    FakeNode::new(AtspiRole::ComboBox).name("Search or enter address").fail_text().editable(),
+                ),
+            ),
+        );
+        let budget = ScanBudget::new();
+        let scan = scan_for_address(BrowserKind::Firefox, "Page - Firefox", &text_failure, &budget);
+        let address = scan.address.expect("field found");
+        assert!(page_from_address(&address, &budget).is_err());
+        assert!(budget.cut_short());
+
+        // A zero deadline marks cut short without reading any node.
+        let tree = firefox_tree("Search or enter address", "Page - Firefox");
+        let expired = ScanBudget::with_limits(ATSPI_NODE_LIMIT, Duration::ZERO);
+        let scan = scan_for_address(BrowserKind::Firefox, "Page - Firefox", &tree, &expired);
+        assert!(scan.cut_short);
+        assert!(scan.address.is_none());
+    }
+
+    #[test]
     fn text_without_scheme_is_treated_as_https_and_search_text_is_ignored() {
         let tree = chromium_tree("Address and search bar", "Example - Chromium");
         let budget = ScanBudget::new();
         let scan = scan_for_address(BrowserKind::Chromium, "Example - Chromium", &tree, &budget);
         let address = scan.address.expect("entry");
-        assert!(page_from_address(&address).unwrap().is_some());
+        assert!(page_from_address(&address, &budget).unwrap().is_some());
 
         let search = FakeNode::new(AtspiRole::Other).child(
             FakeNode::new(AtspiRole::Frame).states(&[STATE_ACTIVE]).child(
@@ -988,7 +1175,7 @@ mod tests {
         let budget = ScanBudget::new();
         let scan = scan_for_address(BrowserKind::Chromium, "Google", &search, &budget);
         let address = scan.address.expect("entry");
-        assert!(page_from_address(&address).unwrap().is_none());
+        assert!(page_from_address(&address, &budget).unwrap().is_none());
         assert!(is_known_address_name("Address and search bar"));
         assert!(is_known_address_name("Barre d'adresse et de recherche"));
         assert!(!is_known_address_name("Extensions"));

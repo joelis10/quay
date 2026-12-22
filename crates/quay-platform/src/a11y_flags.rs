@@ -1,90 +1,199 @@
-//! Runtime AT-SPI flag bookkeeping for Linux browser address reading.
+//! Desktop accessibility flag bookkeeping for Linux Firefox address reading.
 //!
-//! Quay only writes the two runtime properties on `org.a11y.Status`:
-//! `IsEnabled` and `ScreenReaderEnabled` (`org.a11y.Bus`, object
-//! `/org/a11y/bus`). It never writes gsettings (`toolkit-accessibility`,
-//! `screen-reader-enabled`), which would start the Orca screen reader.
+//! Quay writes only one property: `IsEnabled` on `org.a11y.Status`
+//! (`org.a11y.Bus`, object `/org/a11y/bus`). It never reads or writes
+//! `ScreenReaderEnabled`: on at-spi2-core 2.46 (`at-spi-bus-launcher`), both
+//! properties are mirrored into GSettings (`org.gnome.desktop.interface
+//! toolkit-accessibility` for `IsEnabled`, and
+//! `org.gnome.desktop.a11y.applications screen-reader-enabled` for
+//! `ScreenReaderEnabled`), and `orca-autostart.desktop` has
+//! `AutostartCondition=GSettings org.gnome.desktop.a11y.applications
+//! screen-reader-enabled`, so writing `ScreenReaderEnabled` can start Orca.
+//! `IsEnabled` is therefore a persisted desktop setting rather than a
+//! runtime-only flag; it is enabled only while Quay is recording with the
+//! opt-in setting on, and restored safely afterwards. This is why Linux
+//! Firefox/Zen only read sites and Chromium stays titles-only.
 //!
-//! The state machine is pure so unit tests can run without a D-Bus bus. The
-//! controller owns one bounded worker thread per active setting; it connects
-//! lazily, remembers only the values it changed from false to true, and
-//! restores those on deactivation and shutdown. Shutdown waits at most the
-//! caller's timeout (about 200 ms on quit) so quitting never hangs on D-Bus.
+//! Safety rules:
+//! - Only change `IsEnabled` from false to true; never touch a value already
+//!   true (for example a real screen reader user).
+//! - Re-read `IsEnabled` immediately before restoring. Only set it back to
+//!   false when Quay owns it and it is still true; if anyone else changed it
+//!   to false, drop ownership and never touch it again in that activation.
+//! - Persist an ownership marker through the listener before writing true and
+//!   clear it after restoring. On the next start a stale marker is repaired
+//!   (restored when not recording, or adopted when recording starts).
+//! - The worker thread connects lazily with short D-Bus timeouts; quit waits
+//!   up to [`QUIT_RESTORE_WAIT`] (about 1 s) inside the app's shutdown grace.
+//!
+//! Remaining crash window: if Quay is killed after `IsEnabled` is set true
+//! and before the next start repairs it, the desktop accessibility setting
+//! stays enabled until the next launch (the ownership marker makes that
+//! repair safe and automatic). A hard kill between the property write and
+//! the marker update is closed because the marker is written first; a kill
+//! between restoring false and clearing the marker is harmless (next start
+//! sees false and clears the marker without writing).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// Values read from `org.a11y.Status`. Both default to false on a desktop
-/// without a screen reader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct A11yStatus {
-    pub is_enabled: bool,
-    pub screen_reader_enabled: bool,
+/// Longest quit waits for flag restoration (inside the supervisor grace).
+pub(crate) const QUIT_RESTORE_WAIT: Duration = Duration::from_secs(1);
+
+/// Why reading or writing `IsEnabled` failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FlagError {
+    /// `IsEnabled` is absent from `org.a11y.Status`.
+    Unsupported,
+    /// A D-Bus error or timeout.
+    Failed,
 }
 
-/// Minimal D-Bus boundary for the two runtime properties.
+/// Minimal D-Bus boundary for the single `IsEnabled` property.
 pub(crate) trait A11yStatusBus {
-    fn read_status(&mut self) -> Option<A11yStatus>;
-    fn set_is_enabled(&mut self, value: bool) -> bool;
-    fn set_screen_reader_enabled(&mut self, value: bool) -> bool;
+    fn read_is_enabled(&mut self) -> Result<bool, FlagError>;
+    fn set_is_enabled(&mut self, enabled: bool) -> Result<(), FlagError>;
 }
 
-/// Which flags Quay itself changed from false to true.
+/// Listener that persists/clears the ownership marker. Returns false if the
+/// store write failed, in which case Quay will not take ownership.
+pub(crate) type OwnershipListener = Arc<dyn Fn(bool) -> bool + Send + Sync>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct FlagChanges {
-    is_enabled: bool,
-    screen_reader_enabled: bool,
+enum Ownership {
+    #[default]
+    NotActive,
+    /// `IsEnabled` was already true; Quay does not own it and never writes it.
+    NotOwned,
+    /// Quay changed `IsEnabled` from false to true.
+    Owned,
+    /// `org.a11y.Status.IsEnabled` is absent.
+    Unsupported,
 }
 
-/// Pure set/restore state for one activation of the setting.
+/// Pure set/restore state for one activation.
 #[derive(Debug, Default)]
 pub(crate) struct A11yFlagState {
-    active: bool,
-    changes: FlagChanges,
+    ownership: Ownership,
 }
 
 impl A11yFlagState {
-    /// Reads the current values once and sets only those found false. If the
-    /// read fails nothing is written and a later activation may retry.
-    pub(crate) fn activate<B: A11yStatusBus + ?Sized>(&mut self, bus: &mut B) {
-        if self.active {
-            return;
+    /// Reads `IsEnabled` and sets it true only when found false. Returns
+    /// whether a pending stale ownership marker was handled (false when the
+    /// read/write failed and the marker should be kept for a later repair).
+    pub(crate) fn activate<B: A11yStatusBus + ?Sized>(
+        &mut self,
+        bus: &mut B,
+        owned: &mut dyn FnMut(bool) -> bool,
+        stale_owned: bool,
+    ) -> bool {
+        if self.ownership != Ownership::NotActive {
+            return true;
         }
-        let Some(found) = bus.read_status() else {
-            return;
-        };
-        let mut changes = FlagChanges::default();
-        if !found.is_enabled && bus.set_is_enabled(true) {
-            changes.is_enabled = true;
+        match bus.read_is_enabled() {
+            Ok(true) => {
+                self.ownership = if stale_owned { Ownership::Owned } else { Ownership::NotOwned };
+                true
+            }
+            Ok(false) => {
+                if stale_owned {
+                    let _ = owned(false);
+                }
+                // Persist the ownership marker before changing the desktop
+                // setting; if that fails leave IsEnabled alone.
+                if !owned(true) {
+                    self.ownership = Ownership::NotActive;
+                    return true;
+                }
+                match bus.set_is_enabled(true) {
+                    Ok(()) => {
+                        self.ownership = Ownership::Owned;
+                        true
+                    }
+                    Err(_) => {
+                        let _ = owned(false);
+                        self.ownership = Ownership::NotActive;
+                        true
+                    }
+                }
+            }
+            Err(FlagError::Unsupported) => {
+                if stale_owned {
+                    let _ = owned(false);
+                }
+                self.ownership = Ownership::Unsupported;
+                true
+            }
+            Err(FlagError::Failed) => {
+                self.ownership = Ownership::NotActive;
+                !stale_owned
+            }
         }
-        if !found.screen_reader_enabled && bus.set_screen_reader_enabled(true) {
-            changes.screen_reader_enabled = true;
-        }
-        self.active = true;
-        self.changes = changes;
     }
 
-    /// Restores only the properties this state changed from false to true.
-    /// Values found true are never written, on activation or restoration.
-    pub(crate) fn restore<B: A11yStatusBus + ?Sized>(&mut self, bus: &mut B) {
-        if !self.active {
+    /// Restores `IsEnabled` to false only if Quay owns it and a fresh read
+    /// still shows true. Any external change drops ownership without writing
+    /// and this activation never touches the property again.
+    pub(crate) fn restore<B: A11yStatusBus + ?Sized>(
+        &mut self,
+        bus: &mut B,
+        owned: &mut dyn FnMut(bool) -> bool,
+    ) {
+        if self.ownership != Ownership::Owned {
+            self.ownership = Ownership::NotActive;
             return;
         }
-        let changes = std::mem::take(&mut self.changes);
-        self.active = false;
-        if changes.is_enabled {
-            let _ = bus.set_is_enabled(false);
+        match bus.read_is_enabled() {
+            Ok(true) => {
+                if bus.set_is_enabled(false).is_ok() {
+                    let _ = owned(false);
+                }
+                // If the write failed, keep the marker so the next start can
+                // retry; either way this activation drops ownership now.
+            }
+            Ok(false) => {
+                let _ = owned(false);
+            }
+            Err(_) => {
+                // Cannot confirm it is still Quay's change: never write, drop
+                // ownership and clear the marker.
+                let _ = owned(false);
+            }
         }
-        if changes.screen_reader_enabled {
-            let _ = bus.set_screen_reader_enabled(false);
+        self.ownership = Ownership::NotActive;
+    }
+
+    /// Startup repair for a stale ownership marker: only sets false if a
+    /// fresh read shows true, and clears the marker. Returns whether the
+    /// marker was handled (false on a failed D-Bus read/write so it remains
+    /// for a later start).
+    pub(crate) fn recover_stale<B: A11yStatusBus + ?Sized>(
+        &mut self,
+        bus: &mut B,
+        owned: &mut dyn FnMut(bool) -> bool,
+    ) -> bool {
+        match bus.read_is_enabled() {
+            Ok(true) => match bus.set_is_enabled(false) {
+                Ok(()) => owned(false),
+                Err(_) => false,
+            },
+            Ok(false) => owned(false),
+            Err(FlagError::Unsupported) => owned(false),
+            Err(FlagError::Failed) => false,
         }
     }
 
     #[must_use]
-    pub(crate) fn active(&self) -> bool {
-        self.active
+    pub(crate) fn is_owned(&self) -> bool {
+        self.ownership == Ownership::Owned
+    }
+
+    #[must_use]
+    #[cfg(test)]
+    pub(crate) fn is_unsupported(&self) -> bool {
+        self.ownership == Ownership::Unsupported
     }
 }
 
@@ -93,6 +202,9 @@ type BusConnect = Box<dyn FnMut() -> Option<Box<dyn A11yStatusBus + Send>> + Sen
 #[derive(Debug, Default)]
 struct ControlState {
     desired: bool,
+    stale_owned: bool,
+    recover_stale: bool,
+    recovering: bool,
     applied: bool,
     shutdown: bool,
     finished: bool,
@@ -101,6 +213,7 @@ struct ControlState {
 struct WaitState {
     control: Mutex<ControlState>,
     wake: Condvar,
+    listener: Mutex<Option<OwnershipListener>>,
 }
 
 struct ControllerInner {
@@ -116,8 +229,8 @@ impl std::fmt::Debug for ControllerInner {
     }
 }
 
-/// Non-blocking handle to the flag worker. The worker thread is spawned on the
-/// first activation, so changing nothing while the setting is off touches no
+/// Non-blocking handle to the flag worker. The worker thread is spawned on
+/// the first activation or recovery, so leaving the setting off touches no
 /// D-Bus connection and starts no thread.
 #[derive(Clone)]
 pub(crate) struct A11yFlagController {
@@ -137,12 +250,38 @@ impl A11yFlagController {
                 worker: Arc::new(WaitState {
                     control: Mutex::new(ControlState::default()),
                     wake: Condvar::new(),
+                    listener: Mutex::new(None),
                 }),
                 connect: Mutex::new(Some(connect)),
                 handle: Mutex::new(None),
                 started: AtomicBool::new(false),
             }),
         }
+    }
+
+    pub(crate) fn set_ownership_listener(&self, listener: OwnershipListener) {
+        *self.inner.worker.listener.lock().unwrap_or_else(PoisonError::into_inner) = Some(listener);
+    }
+
+    /// Records a stale ownership marker from a previous run. With
+    /// `restore_now`, the worker immediately repairs it; otherwise the first
+    /// activation adopts it if the setting is still true.
+    pub(crate) fn set_stale_owned(&self, restore_now: bool) {
+        {
+            let mut guard = self.inner.worker.control.lock().unwrap_or_else(PoisonError::into_inner);
+            if guard.shutdown {
+                return;
+            }
+            guard.stale_owned = true;
+            if restore_now {
+                guard.recover_stale = true;
+                guard.recovering = true;
+            }
+        }
+        if restore_now {
+            self.ensure_worker();
+        }
+        self.inner.worker.wake.notify_all();
     }
 
     fn ensure_worker(&self) {
@@ -181,8 +320,8 @@ impl A11yFlagController {
         self.inner.worker.wake.notify_all();
     }
 
-    /// Signals stop, restores any flags this controller changed, and waits at
-    /// most `wait` for the worker before detaching it.
+    /// Signals stop, restores any owned flag, and waits at most `wait` for
+    /// the worker before detaching it.
     pub(crate) fn shutdown(&self, wait: Duration) {
         self.inner.shutdown(wait);
     }
@@ -191,7 +330,7 @@ impl A11yFlagController {
     fn wait_applied(&self, wait: Duration) {
         let deadline = Instant::now() + wait;
         let mut guard = self.inner.worker.control.lock().unwrap_or_else(PoisonError::into_inner);
-        while guard.applied != guard.desired && !guard.finished {
+        while (guard.applied != guard.desired || guard.recover_stale || guard.recovering) && !guard.finished {
             let now = Instant::now();
             if now >= deadline {
                 break;
@@ -215,7 +354,10 @@ impl ControllerInner {
         let deadline = Instant::now() + wait;
         {
             let mut guard = self.worker.control.lock().unwrap_or_else(PoisonError::into_inner);
-            if guard.finished {
+            if guard.shutdown {
+                // Already signalled once (for example by the watcher drop
+                // before the last controller clone dropped); do not wait a
+                // second time.
                 return;
             }
             guard.shutdown = true;
@@ -245,7 +387,15 @@ impl ControllerInner {
 
 impl Drop for ControllerInner {
     fn drop(&mut self) {
-        self.shutdown(Duration::from_millis(200));
+        self.shutdown(QUIT_RESTORE_WAIT);
+    }
+}
+
+fn notify_owned(worker: &WaitState, owned: bool) -> bool {
+    let listener = worker.listener.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    match listener {
+        Some(listener) => listener(owned),
+        None => true,
     }
 }
 
@@ -254,24 +404,48 @@ fn worker_main(worker: Arc<WaitState>, mut connect: BusConnect) {
     let mut bus: Option<Box<dyn A11yStatusBus + Send>> = None;
     let mut applied = false;
     loop {
-        let (desired, shutdown) = {
+        let (desired, shutdown, recover) = {
             let mut guard = worker.control.lock().unwrap_or_else(PoisonError::into_inner);
-            while !guard.shutdown && guard.desired == applied {
+            while !guard.shutdown && guard.desired == applied && !guard.recover_stale {
                 guard = worker.wake.wait(guard).unwrap_or_else(PoisonError::into_inner);
             }
-            (guard.desired, guard.shutdown)
+            let recover = guard.recover_stale;
+            if recover {
+                guard.recover_stale = false;
+            }
+            (guard.desired, guard.shutdown, recover)
         };
         if shutdown {
-            if state.active()
-                && let Some(bus) = bus.as_mut()
-            {
-                state.restore(bus.as_mut());
+            if state.is_owned() {
+                if bus.is_none() {
+                    bus = connect();
+                }
+                if let Some(bus) = bus.as_mut() {
+                    state.restore(bus.as_mut(), &mut |owned| notify_owned(&worker, owned));
+                }
             }
+            drop(bus);
             let mut guard = worker.control.lock().unwrap_or_else(PoisonError::into_inner);
             guard.applied = false;
             guard.finished = true;
             worker.wake.notify_all();
             return;
+        }
+        if recover {
+            if bus.is_none() {
+                bus = connect();
+            }
+            let cleared = match bus.as_mut() {
+                Some(bus) => state.recover_stale(bus.as_mut(), &mut |owned| notify_owned(&worker, owned)),
+                None => false,
+            };
+            let mut guard = worker.control.lock().unwrap_or_else(PoisonError::into_inner);
+            if cleared {
+                guard.stale_owned = false;
+            }
+            guard.recovering = false;
+            worker.wake.notify_all();
+            continue;
         }
         if desired != applied {
             if desired {
@@ -279,16 +453,25 @@ fn worker_main(worker: Arc<WaitState>, mut connect: BusConnect) {
                     bus = connect();
                 }
                 if let Some(bus) = bus.as_mut() {
-                    state.activate(bus.as_mut());
+                    let stale = {
+                        let guard = worker.control.lock().unwrap_or_else(PoisonError::into_inner);
+                        guard.stale_owned
+                    };
+                    let handled =
+                        state.activate(bus.as_mut(), &mut |owned| notify_owned(&worker, owned), stale);
+                    if stale && handled {
+                        let mut guard = worker.control.lock().unwrap_or_else(PoisonError::into_inner);
+                        guard.stale_owned = false;
+                    }
                 }
                 // One attempt per desired change; a failed connect or read is
                 // retried only after the setting/recording toggles again.
                 applied = true;
             } else {
-                if state.active()
+                if state.is_owned()
                     && let Some(bus) = bus.as_mut()
                 {
-                    state.restore(bus.as_mut());
+                    state.restore(bus.as_mut(), &mut |owned| notify_owned(&worker, owned));
                 }
                 bus = None;
                 applied = false;
@@ -304,11 +487,12 @@ fn worker_main(worker: Arc<WaitState>, mut connect: BusConnect) {
 mod tests {
     use super::*;
 
-    #[derive(Clone, Default)]
+    #[derive(Clone, Debug)]
     struct FakeShared {
-        status: A11yStatus,
-        writes: Vec<(&'static str, bool)>,
+        status: Result<bool, FlagError>,
+        writes: Vec<bool>,
         reads: usize,
+        fail_next_write: bool,
     }
 
     struct FakeBus {
@@ -316,146 +500,216 @@ mod tests {
     }
 
     impl A11yStatusBus for FakeBus {
-        fn read_status(&mut self) -> Option<A11yStatus> {
+        fn read_is_enabled(&mut self) -> Result<bool, FlagError> {
             let mut guard = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
             guard.reads += 1;
-            Some(guard.status)
+            guard.status
         }
 
-        fn set_is_enabled(&mut self, value: bool) -> bool {
+        fn set_is_enabled(&mut self, enabled: bool) -> Result<(), FlagError> {
             let mut guard = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-            guard.writes.push(("IsEnabled", value));
-            guard.status.is_enabled = value;
-            true
-        }
-
-        fn set_screen_reader_enabled(&mut self, value: bool) -> bool {
-            let mut guard = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-            guard.writes.push(("ScreenReaderEnabled", value));
-            guard.status.screen_reader_enabled = value;
-            true
+            if guard.fail_next_write {
+                guard.fail_next_write = false;
+                return Err(FlagError::Failed);
+            }
+            guard.writes.push(enabled);
+            if guard.status.is_ok() {
+                guard.status = Ok(enabled);
+            }
+            Ok(())
         }
     }
 
-    fn controller(initial: A11yStatus) -> (A11yFlagController, Arc<Mutex<FakeShared>>) {
-        let shared = Arc::new(Mutex::new(FakeShared { status: initial, ..FakeShared::default() }));
+    fn shared_with(status: Result<bool, FlagError>) -> Arc<Mutex<FakeShared>> {
+        Arc::new(Mutex::new(FakeShared { status, writes: Vec::new(), reads: 0, fail_next_write: false }))
+    }
+
+    type FakeMarker = Arc<Mutex<Vec<bool>>>;
+    type ControllerFixture = (A11yFlagController, Arc<Mutex<FakeShared>>, FakeMarker);
+
+    fn controller_with(initial: Result<bool, FlagError>) -> ControllerFixture {
+        let shared = shared_with(initial);
         let connect_shared = shared.clone();
         let controller = A11yFlagController::new(Box::new(move || {
             Some(Box::new(FakeBus { shared: connect_shared.clone() }) as Box<dyn A11yStatusBus + Send>)
         }));
-        (controller, shared)
+        let marker = Arc::new(Mutex::new(Vec::new()));
+        let marker_cb = marker.clone();
+        controller.set_ownership_listener(Arc::new(move |owned| {
+            marker_cb.lock().unwrap_or_else(PoisonError::into_inner).push(owned);
+            true
+        }));
+        (controller, shared, marker)
     }
 
     #[test]
-    fn found_false_flags_are_set_then_restored() {
-        let (controller, shared) = controller(A11yStatus::default());
+    fn found_false_is_enabled_is_set_then_restored_with_marker() {
+        let (controller, shared, marker) = controller_with(Ok(false));
         controller.set_active(true);
         controller.wait_applied(Duration::from_secs(1));
         {
             let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
             assert_eq!(guard.reads, 1);
-            assert_eq!(guard.status, A11yStatus { is_enabled: true, screen_reader_enabled: true });
-            assert_eq!(guard.writes, vec![("IsEnabled", true), ("ScreenReaderEnabled", true)]);
+            assert_eq!(guard.status, Ok(true));
+            assert_eq!(guard.writes, vec![true]);
+            assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![true]);
         }
         controller.set_active(false);
         controller.wait_applied(Duration::from_secs(1));
         let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(guard.status, A11yStatus::default());
-        assert_eq!(
-            guard.writes,
-            vec![
-                ("IsEnabled", true),
-                ("ScreenReaderEnabled", true),
-                ("IsEnabled", false),
-                ("ScreenReaderEnabled", false)
-            ]
-        );
-        // A second activation re-reads and works again.
-        drop(guard);
-        controller.set_active(true);
-        controller.wait_applied(Duration::from_secs(1));
-        assert!(shared.lock().unwrap_or_else(PoisonError::into_inner).status.is_enabled);
+        assert_eq!(guard.status, Ok(false));
+        assert_eq!(guard.writes, vec![true, false]);
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![true, false]);
     }
 
     #[test]
-    fn flags_found_true_are_never_written() {
-        let initial = A11yStatus { is_enabled: true, screen_reader_enabled: true };
-        let (controller, shared) = controller(initial);
+    fn found_true_is_never_written_and_gets_no_marker() {
+        let (controller, shared, marker) = controller_with(Ok(true));
         controller.set_active(true);
         controller.wait_applied(Duration::from_secs(1));
         controller.set_active(false);
         controller.wait_applied(Duration::from_secs(1));
         let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(guard.reads, 1);
-        assert!(guard.writes.is_empty(), "found-true values must be untouched: {:?}", guard.writes);
-        assert_eq!(guard.status, initial);
+        assert!(guard.writes.is_empty(), "found-true must be untouched: {:?}", guard.writes);
+        assert_eq!(guard.status, Ok(true));
+        assert!(marker.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
     }
 
     #[test]
-    fn only_the_false_flag_is_changed_and_restored() {
-        let initial = A11yStatus { is_enabled: true, screen_reader_enabled: false };
-        let (controller, shared) = controller(initial);
+    fn external_change_after_quay_set_it_is_not_overwritten() {
+        let (controller, shared, marker) = controller_with(Ok(false));
+        controller.set_active(true);
+        controller.wait_applied(Duration::from_secs(1));
+        // Someone else turns accessibility off while Quay is recording.
+        shared.lock().unwrap_or_else(PoisonError::into_inner).status = Ok(false);
+        controller.set_active(false);
+        controller.wait_applied(Duration::from_secs(1));
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(guard.writes, vec![true], "must not write false after an external change");
+        assert_eq!(guard.status, Ok(false));
+        // Dropping ownership clears the marker and a second restore is a no-op.
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![true, false]);
+        controller.shutdown(Duration::from_millis(200));
+        assert_eq!(guard.writes, vec![true]);
+    }
+
+    #[test]
+    fn unsupported_is_enabled_does_nothing() {
+        let (controller, shared, marker) = controller_with(Err(FlagError::Unsupported));
         controller.set_active(true);
         controller.wait_applied(Duration::from_secs(1));
         controller.set_active(false);
         controller.wait_applied(Duration::from_secs(1));
         let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(guard.writes, vec![("ScreenReaderEnabled", true), ("ScreenReaderEnabled", false)]);
-        assert_eq!(guard.status, initial);
+        assert_eq!(guard.reads, 1);
+        assert!(guard.writes.is_empty());
+        assert!(marker.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+        // Pure state reports the unsupported ownership state too.
+        let mut state = A11yFlagState::default();
+        let mut bus = FakeBus { shared: shared_with(Err(FlagError::Unsupported)) };
+        state.activate(&mut bus, &mut |_| true, false);
+        assert!(state.is_unsupported());
     }
 
     #[test]
-    fn quit_restores_an_active_flag_and_is_bounded() {
-        let (controller, shared) = controller(A11yStatus::default());
+    fn marker_write_failure_prevents_writing_the_setting() {
+        let shared = shared_with(Ok(false));
+        let connect_shared = shared.clone();
+        let controller = A11yFlagController::new(Box::new(move || {
+            Some(Box::new(FakeBus { shared: connect_shared.clone() }) as Box<dyn A11yStatusBus + Send>)
+        }));
+        controller.set_ownership_listener(Arc::new(|_| false));
+        controller.set_active(true);
+        controller.wait_applied(Duration::from_secs(1));
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(guard.writes.is_empty());
+        assert_eq!(guard.status, Ok(false));
+    }
+
+    #[test]
+    fn stale_marker_restores_when_not_recording() {
+        let (controller, shared, marker) = controller_with(Ok(true));
+        controller.set_stale_owned(true);
+        controller.wait_applied(Duration::from_secs(1));
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(guard.status, Ok(false));
+        assert_eq!(guard.writes, vec![false]);
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![false]);
+        drop(guard);
+        controller.shutdown(Duration::from_millis(200));
+    }
+
+    #[test]
+    fn stale_marker_with_false_is_cleared_without_writing() {
+        let (controller, shared, marker) = controller_with(Ok(false));
+        controller.set_stale_owned(true);
+        controller.wait_applied(Duration::from_secs(1));
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(guard.writes.is_empty());
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![false]);
+        drop(guard);
+        controller.shutdown(Duration::from_millis(200));
+    }
+
+    #[test]
+    fn stale_marker_is_adopted_on_activation_then_restored() {
+        let (controller, shared, marker) = controller_with(Ok(true));
+        controller.set_stale_owned(false);
+        controller.set_active(true);
+        controller.wait_applied(Duration::from_secs(1));
+        {
+            let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            assert!(guard.writes.is_empty(), "adopting existing true must not write");
+        }
+        controller.set_active(false);
+        controller.wait_applied(Duration::from_secs(1));
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(guard.writes, vec![false]);
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![false]);
+    }
+
+    #[test]
+    fn quit_restores_owned_setting_within_the_shutdown_grace_bound() {
+        let (controller, shared, marker) = controller_with(Ok(false));
         controller.set_active(true);
         controller.wait_applied(Duration::from_secs(1));
         let started = Instant::now();
-        controller.shutdown(Duration::from_millis(200));
+        controller.shutdown(QUIT_RESTORE_WAIT);
         assert!(started.elapsed() < Duration::from_millis(500));
         let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(guard.status, A11yStatus::default());
-        assert_eq!(
-            guard.writes,
-            vec![
-                ("IsEnabled", true),
-                ("ScreenReaderEnabled", true),
-                ("IsEnabled", false),
-                ("ScreenReaderEnabled", false)
-            ]
-        );
+        assert_eq!(guard.status, Ok(false));
+        assert_eq!(guard.writes, vec![true, false]);
+        assert_eq!(*marker.lock().unwrap_or_else(PoisonError::into_inner), vec![true, false]);
     }
 
     #[test]
     fn setting_off_never_connects_or_starts_a_worker() {
-        let connects = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counter = connects.clone();
+        let connects = Arc::new(AtomicBool::new(false));
+        let flag = connects.clone();
         let controller = A11yFlagController::new(Box::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
+            flag.store(true, Ordering::SeqCst);
             None
         }));
         controller.set_active(false);
         drop(controller);
-        assert_eq!(connects.load(Ordering::SeqCst), 0);
+        assert!(!connects.load(Ordering::SeqCst));
     }
 
     #[test]
-    fn pure_state_handles_unreadable_bus_without_writing() {
-        struct Broken;
-        impl A11yStatusBus for Broken {
-            fn read_status(&mut self) -> Option<A11yStatus> {
-                None
+    fn pure_state_ignores_a_failed_read_without_writing() {
+        struct Failed;
+        impl A11yStatusBus for Failed {
+            fn read_is_enabled(&mut self) -> Result<bool, FlagError> {
+                Err(FlagError::Failed)
             }
-            fn set_is_enabled(&mut self, _value: bool) -> bool {
-                panic!("must not write without reading");
-            }
-            fn set_screen_reader_enabled(&mut self, _value: bool) -> bool {
-                panic!("must not write without reading");
+            fn set_is_enabled(&mut self, _enabled: bool) -> Result<(), FlagError> {
+                panic!("must not write without a successful read");
             }
         }
         let mut state = A11yFlagState::default();
-        state.activate(&mut Broken);
-        assert!(!state.active());
-        // Restore without activation writes nothing.
-        state.restore(&mut Broken);
+        assert!(state.activate(&mut Failed, &mut |_| true, false));
+        assert!(!state.is_owned());
+        state.restore(&mut Failed, &mut |_| true);
     }
 }

@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quay_core::activity::{
     ActivityRule, ActivityRuleDraft, ActivityRuleKind, ActivitySpan, RecentActivityApp, RecentActivitySite,
@@ -32,6 +32,11 @@ use crate::sync::{CacheChanged, now_ms};
 
 const SETTINGS_SCOPE: &str = "settings";
 const KEY_TRACKING: &str = "trackingSettings";
+/// Ownership marker for the Linux desktop accessibility switch Quay changed
+/// (persisted before writing `IsEnabled` and cleared after restoring).
+const KEY_A11Y_OWNED: &str = "a11yIsEnabledOwned";
+const RESTART_HINTS_TTL: Duration = Duration::from_secs(10);
+const RESTART_PROBE_TIMEOUT: Duration = Duration::from_millis(350);
 const DAY_MS: i64 = 86_400_000;
 const MIN_SPAN_MS: i64 = 3_000;
 const EVENT_QUEUE_CAPACITY: usize = 256;
@@ -77,8 +82,9 @@ pub struct TrackingSettings {
     /// saved settings, which load with every browser on.
     #[serde(default)]
     pub disabled_browsers: Vec<String>,
-    /// Linux: read browser addresses through the AT-SPI accessibility
-    /// interface while recording. Absent in older saved settings (off).
+    /// Linux: read Firefox/Zen addresses through AT-SPI while tracking.
+    /// Turns on the desktop's persisted accessibility support while
+    /// recording. Absent in older saved settings (off).
     #[serde(default)]
     pub read_browser_sites: bool,
 }
@@ -204,10 +210,11 @@ pub fn current_capability_platform() -> CapabilityPlatform {
 }
 
 /// Capability tag for a browser kind. macOS reads URLs through Accessibility
-/// for Chromium, Safari and Firefox. Linux reads Chromium and Firefox-family
-/// addresses through AT-SPI only when "Read sites in browsers" is on;
-/// WebKitGTK (Orion GTK) and Ladybird stay titles-only. Other platforms have
-/// no reader.
+/// for Chromium, Safari and Firefox. Linux reads only Firefox-family addresses
+/// through AT-SPI when "Read sites in Firefox and Zen" is on. Chromium stays
+/// titles-only on Linux because building its tree needs `ScreenReaderEnabled`,
+/// which can start Orca; WebKitGTK (Orion GTK) and Ladybird stay titles-only.
+/// Other platforms have no reader.
 #[must_use]
 pub fn browser_capability_for(
     family: BrowserFamily,
@@ -217,7 +224,7 @@ pub fn browser_capability_for(
     match platform {
         CapabilityPlatform::Macos => browser_capability(family, true),
         CapabilityPlatform::Linux => {
-            if read_browser_sites && matches!(family, BrowserFamily::Chromium | BrowserFamily::Firefox) {
+            if read_browser_sites && family == BrowserFamily::Firefox {
                 BrowserCapability::Sites
             } else {
                 BrowserCapability::TitlesOnly
@@ -251,9 +258,9 @@ pub struct InstalledBrowserInfo {
     /// 64x64 PNG as a data URL, or `None` when no icon was found.
     pub icon: Option<String>,
     pub capability: BrowserCapability,
-    /// Linux: the browser is running on the accessibility bus without a
-    /// readable address bar yet (opened before "Read sites in browsers" was
-    /// switched on), so it needs a restart.
+    /// Linux Firefox family: the browser is running on the accessibility bus
+    /// without a readable address bar yet (opened before "Read sites in
+    /// Firefox and Zen" was switched on), so it needs a restart.
     pub needs_restart: bool,
 }
 
@@ -1486,11 +1493,59 @@ where
     Ok(())
 }
 
+/// Short-lived cache for restart-hint detection results.
+#[derive(Debug, Default)]
+struct RestartHintCache {
+    entry: Option<(String, Instant, Vec<String>)>,
+}
+
+impl RestartHintCache {
+    fn get(&self, key: &str, now: Instant, ttl: Duration) -> Option<Vec<String>> {
+        self.entry.as_ref().and_then(|(cached_key, at, ids)| {
+            (cached_key == key && now.saturating_duration_since(*at) < ttl).then(|| ids.clone())
+        })
+    }
+
+    fn set(&mut self, key: String, now: Instant, ids: Vec<String>) {
+        self.entry = Some((key, now, ids));
+    }
+}
+
+fn restart_probe_targets(
+    browsers: &[InstalledBrowser],
+    disabled: &[String],
+    read_sites: bool,
+    recording: bool,
+) -> Vec<InstalledBrowser> {
+    if !read_sites || !recording {
+        return Vec::new();
+    }
+    let disabled: BTreeSet<String> = disabled.iter().map(|id| id.trim().to_ascii_lowercase()).collect();
+    browsers
+        .iter()
+        .filter(|browser| {
+            browser.kind == BrowserKind::Firefox && !disabled.contains(&browser.app_id.to_ascii_lowercase())
+        })
+        .cloned()
+        .collect()
+}
+
+fn restart_probe_key(targets: &[InstalledBrowser]) -> String {
+    let mut parts: Vec<String> =
+        targets.iter().map(|b| format!("{}:{}", b.app_id.to_ascii_lowercase(), b.name)).collect();
+    parts.sort();
+    parts.join("\u{001f}")
+}
+
+fn stale_ownership_restore_now(settings: &TrackingSettings, supported: bool) -> bool {
+    !settings.read_browser_sites || settings.mode != TrackingMode::Automatic || !supported
+}
+
 /// Owns tracking settings, the running recorder task and the global shortcut.
 pub struct TrackingRuntime {
     store: Store,
     supervisor: Supervisor,
-    watcher: ActivityWatcher,
+    watcher: Arc<ActivityWatcher>,
     settings: StdMutex<TrackingSettings>,
     on_demand_recording: StdMutex<bool>,
     active: StdMutex<Option<ActiveRun>>,
@@ -1504,10 +1559,13 @@ pub struct TrackingRuntime {
     disabled_browsers: SharedDisabledBrowsers,
     browser_cache: StdMutex<Option<Vec<InstalledBrowser>>>,
     browser_lock: tokio::sync::Mutex<()>,
+    restart_cache: StdMutex<RestartHintCache>,
     current: Arc<StdMutex<CurrentSlot>>,
     generation: AtomicU64,
     #[cfg(test)]
     test_event_sink: StdMutex<Option<Arc<EventSink>>>,
+    #[cfg(test)]
+    last_recorder_watcher: StdMutex<Option<Arc<ActivityWatcher>>>,
 }
 
 impl std::fmt::Debug for TrackingRuntime {
@@ -1520,8 +1578,23 @@ impl TrackingRuntime {
     #[must_use]
     pub fn new(store: Store, supervisor: Supervisor) -> Self {
         let settings = load_settings(&store);
-        let watcher = ActivityWatcher::new();
+        let stale_owned: bool = store.get_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED).ok().flatten().unwrap_or(false);
+        let watcher = Arc::new(ActivityWatcher::new());
+        let marker_store = store.clone();
+        watcher.set_a11y_ownership_listener(Arc::new(move |owned| {
+            marker_store
+                .set_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED, &owned)
+                .map_err(|error| {
+                    tracing::warn!("could not save accessibility ownership marker: {error}");
+                    error
+                })
+                .is_ok()
+        }));
         watcher.set_read_browser_sites(settings.read_browser_sites);
+        watcher.set_disabled_browsers(&settings.disabled_browsers);
+        if stale_owned {
+            watcher.restore_stale_a11y_ownership(stale_ownership_restore_now(&settings, watcher.supported()));
+        }
         let disabled_browsers = Arc::new(StdMutex::new(disabled_browser_keys(&settings.disabled_browsers)));
         let retention = Arc::new(AtomicU32::new(settings.retention_days));
         let _ =
@@ -1554,16 +1627,19 @@ impl TrackingRuntime {
             disabled_browsers,
             browser_cache: StdMutex::new(None),
             browser_lock: tokio::sync::Mutex::new(()),
+            restart_cache: StdMutex::new(RestartHintCache::default()),
             current: Arc::new(StdMutex::new(CurrentSlot::default())),
             generation: AtomicU64::new(0),
             #[cfg(test)]
             test_event_sink: StdMutex::new(None),
+            #[cfg(test)]
+            last_recorder_watcher: StdMutex::new(None),
         }
     }
 
     #[must_use]
     pub fn watcher(&self) -> &ActivityWatcher {
-        &self.watcher
+        self.watcher.as_ref()
     }
 
     #[must_use]
@@ -1632,20 +1708,47 @@ impl TrackingRuntime {
         let settings = self.settings();
         let platform = current_capability_platform();
         let read_sites = settings.read_browser_sites;
-        let restart_ids: BTreeSet<String> =
-            if platform == CapabilityPlatform::Linux && read_sites && !browsers.is_empty() {
-                let probe = browsers.clone();
-                // AT-SPI lookups are blocking D-Bus calls; keep them off the
-                // async runtime/UI path.
-                let ids = tokio::task::spawn_blocking(move || {
-                    quay_platform::browsers::browsers_needing_restart(&probe)
-                })
-                .await
-                .unwrap_or_default();
-                ids.into_iter().map(|id| id.to_ascii_lowercase()).collect()
+        let targets = if platform == CapabilityPlatform::Linux {
+            restart_probe_targets(&browsers, &settings.disabled_browsers, read_sites, self.should_record())
+        } else {
+            Vec::new()
+        };
+        let restart_ids: BTreeSet<String> = if targets.is_empty() {
+            BTreeSet::new()
+        } else {
+            let key = restart_probe_key(&targets);
+            let now = Instant::now();
+            let cached = self.restart_cache.lock().unwrap_or_else(PoisonError::into_inner).get(
+                &key,
+                now,
+                RESTART_HINTS_TTL,
+            );
+            let ids = if let Some(ids) = cached {
+                ids
             } else {
-                BTreeSet::new()
+                let probe = targets;
+                // AT-SPI lookups are blocking D-Bus calls with a 300 ms
+                // internal deadline; also bound the awaited blocking task.
+                let ids = match tokio::time::timeout(
+                    RESTART_PROBE_TIMEOUT,
+                    tokio::task::spawn_blocking(move || {
+                        quay_platform::browsers::browsers_needing_restart(&probe)
+                    }),
+                )
+                .await
+                {
+                    Ok(Ok(ids)) => ids,
+                    _ => Vec::new(),
+                };
+                self.restart_cache.lock().unwrap_or_else(PoisonError::into_inner).set(
+                    key,
+                    Instant::now(),
+                    ids.clone(),
+                );
+                ids
             };
+            ids.into_iter().map(|id| id.to_ascii_lowercase()).collect()
+        };
         let mut list: Vec<InstalledBrowserInfo> = browsers
             .into_iter()
             .map(|browser| {
@@ -1786,6 +1889,7 @@ impl TrackingRuntime {
         *self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner) =
             disabled_browser_keys(&normalised.disabled_browsers);
         self.watcher.set_read_browser_sites(normalised.read_browser_sites);
+        self.watcher.set_disabled_browsers(&normalised.disabled_browsers);
         self.retention_days.store(normalised.retention_days, Ordering::Relaxed);
         if normalised.retention_days < previous.retention_days {
             prune(&self.store, normalised.retention_days, now_ms());
@@ -2061,12 +2165,17 @@ impl TrackingRuntime {
         {
             *self.test_event_sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink.clone());
         }
-        // Platform observers are installed only in real runs; unit tests drive
-        // the same TrackingRuntime recorder through `inject_test_event`.
+        // The recorder uses the runtime's one watcher so the saved setting,
+        // disabled browsers and desktop-flag session stay in sync. Unit tests
+        // skip starting platform observers but still pass that same watcher.
+        self.watcher.set_read_browser_sites(settings.read_browser_sites);
+        self.watcher.set_disabled_browsers(&settings.disabled_browsers);
         #[cfg(test)]
-        let watcher = None;
-        #[cfg(not(test))]
-        let watcher = Some(Arc::new(ActivityWatcher::new()));
+        {
+            *self.last_recorder_watcher.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(self.watcher.clone());
+        }
+        let watcher = Some(self.watcher.clone());
         let emit_changed: Arc<dyn Fn() + Send + Sync> = {
             let app = app.clone();
             Arc::new(move || emit_activity_changed(&app))
@@ -2177,7 +2286,9 @@ async fn run_recorder_task(task: RecorderTask) {
         }
     };
     prune(&store, settings.retention_days, (clock)());
-    let session = if let Some(watcher) = &watcher {
+    let session = if cfg!(test) {
+        None
+    } else if let Some(watcher) = &watcher {
         if watcher.supported() {
             let hook_sink = sink.clone();
             match watcher.start(Box::new(move |event| hook_sink.push(event))) {
@@ -2623,8 +2734,8 @@ pub async fn set_disabled_browsers(
     state.tracking.set_disabled_browsers(&app, browsers).await.map_err(CommandError::Invalid)
 }
 
-/// Saves only the Linux "Read sites in browsers" switch and returns the
-/// updated settings, leaving every other setting untouched.
+/// Saves only the Linux "Read sites in Firefox and Zen" switch and returns
+/// the updated settings, leaving every other setting untouched.
 #[tauri::command]
 pub async fn set_read_browser_sites(
     app: AppHandle,
@@ -3041,14 +3152,16 @@ mod tests {
                 "{family:?} with setting off"
             );
         }
-        for family in [BrowserFamily::Chromium, BrowserFamily::Firefox] {
-            assert_eq!(
-                browser_capability_for(family, CapabilityPlatform::Linux, true),
-                BrowserCapability::Sites,
-                "{family:?} with setting on"
-            );
-        }
-        for family in [BrowserFamily::WebKit, BrowserFamily::Ladybird, BrowserFamily::Safari] {
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Firefox, CapabilityPlatform::Linux, true),
+            BrowserCapability::Sites,
+            "Firefox family with setting on"
+        );
+        // Chromium needs ScreenReaderEnabled on Linux, which can start Orca,
+        // so it stays titles-only even when the setting is on.
+        for family in
+            [BrowserFamily::Chromium, BrowserFamily::WebKit, BrowserFamily::Ladybird, BrowserFamily::Safari]
+        {
             assert_eq!(
                 browser_capability_for(family, CapabilityPlatform::Linux, true),
                 BrowserCapability::TitlesOnly,
@@ -3089,8 +3202,22 @@ mod tests {
             true,
         );
         assert_eq!(chrome.kind, BrowserFamily::Chromium);
-        assert_eq!(chrome.capability, BrowserCapability::Sites);
+        assert_eq!(chrome.capability, BrowserCapability::TitlesOnly);
         assert!(chrome.needs_restart);
+        let firefox = browser_info_with(
+            InstalledBrowser {
+                app_id: "firefox".into(),
+                name: "Firefox".into(),
+                kind: BrowserKind::Firefox,
+                icon_png: None,
+                path: std::path::PathBuf::from("/usr/share/applications/firefox.desktop"),
+            },
+            CapabilityPlatform::Linux,
+            true,
+            true,
+        );
+        assert_eq!(firefox.capability, BrowserCapability::Sites);
+        assert!(firefox.needs_restart);
         let orion = browser_info_with(
             InstalledBrowser {
                 app_id: "orion".into(),
@@ -3107,6 +3234,83 @@ mod tests {
         );
         assert_eq!(orion.capability, BrowserCapability::TitlesOnly);
         assert!(!orion.needs_restart);
+    }
+
+    fn browser_for_test(app_id: &str, name: &str, kind: BrowserKind) -> InstalledBrowser {
+        InstalledBrowser {
+            app_id: app_id.into(),
+            name: name.into(),
+            kind,
+            icon_png: None,
+            path: std::path::PathBuf::from(format!("/usr/share/applications/{app_id}.desktop")),
+        }
+    }
+
+    #[test]
+    fn restart_probe_targets_are_firefox_only_enabled_and_recording() {
+        let browsers = vec![
+            browser_for_test("firefox", "Firefox", BrowserKind::Firefox),
+            browser_for_test("app.zen_browser.zen", "Zen", BrowserKind::Firefox),
+            browser_for_test("google-chrome", "Google Chrome", BrowserKind::Chromium),
+            browser_for_test("orion", "Orion", BrowserKind::WebKit),
+        ];
+        assert!(restart_probe_targets(&browsers, &[], true, false).is_empty(), "not recording");
+        assert!(restart_probe_targets(&browsers, &[], false, true).is_empty(), "setting off");
+        let targets = restart_probe_targets(
+            &browsers,
+            &["APP.ZEN_BROWSER.ZEN".into(), "google-chrome".into()],
+            true,
+            true,
+        );
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].app_id, "firefox");
+        let all = restart_probe_targets(&browsers, &[], true, true);
+        assert_eq!(
+            all.iter().map(|b| b.app_id.as_str()).collect::<Vec<_>>(),
+            vec!["firefox", "app.zen_browser.zen"]
+        );
+    }
+
+    #[test]
+    fn restart_hint_cache_reuses_results_for_ten_seconds_and_per_input() {
+        let mut cache = RestartHintCache::default();
+        let now = Instant::now();
+        let ttl = Duration::from_secs(10);
+        assert_eq!(cache.get("firefox:Firefox", now, ttl), None);
+        cache.set("firefox:Firefox".into(), now, vec!["firefox".into()]);
+        assert_eq!(
+            cache.get("firefox:Firefox", now + Duration::from_secs(9), ttl),
+            Some(vec!["firefox".into()])
+        );
+        assert_eq!(cache.get("zen:Zen", now + Duration::from_secs(1), ttl), None);
+        assert_eq!(cache.get("firefox:Firefox", now + Duration::from_secs(11), ttl), None);
+    }
+
+    #[test]
+    fn stale_ownership_policy_restores_when_off_or_not_recording() {
+        let off = TrackingSettings::default();
+        assert!(stale_ownership_restore_now(&off, true));
+        let automatic = TrackingSettings {
+            mode: TrackingMode::Automatic,
+            read_browser_sites: true,
+            ..TrackingSettings::default()
+        };
+        assert!(!stale_ownership_restore_now(&automatic, true));
+        assert!(stale_ownership_restore_now(&automatic, false));
+        let on_demand = TrackingSettings { mode: TrackingMode::OnDemand, ..automatic.clone() };
+        assert!(stale_ownership_restore_now(&on_demand, true));
+        let setting_off = TrackingSettings { read_browser_sites: false, ..automatic };
+        assert!(stale_ownership_restore_now(&setting_off, true));
+    }
+
+    #[tokio::test]
+    async fn runtime_reads_ownership_marker_and_requests_recovery_at_startup() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_kv(SETTINGS_SCOPE, KEY_A11Y_OWNED, &true).unwrap();
+        let sup = Supervisor::new(tokio::runtime::Handle::current());
+        let runtime = TrackingRuntime::new(store.clone(), sup);
+        assert_eq!(runtime.watcher().stale_recovery_requested(), Some(true));
+        drop(runtime);
     }
 
     #[test]
@@ -3384,6 +3588,36 @@ mod tests {
         assert!(!off.read_browser_sites);
         assert_eq!(off.disabled_browsers, vec!["google-chrome".to_owned()]);
         assert_eq!(runtime.settings(), off);
+    }
+
+    #[tokio::test]
+    async fn recorder_uses_runtime_watcher_and_observes_saved_setting_changes() {
+        let store = Store::open_in_memory().unwrap();
+        let sup = Supervisor::new(tokio::runtime::Handle::current());
+        let runtime = TrackingRuntime::new(store, sup);
+        let app = mock_app_with_events();
+        let settings = TrackingSettings {
+            mode: TrackingMode::Automatic,
+            read_browser_sites: true,
+            disabled_browsers: vec!["org.mozilla.firefox".into()],
+            ..TrackingSettings::default()
+        };
+        runtime.save_settings(app.handle(), settings).await.unwrap();
+        let passed = runtime.last_recorder_watcher.lock().unwrap().clone().expect("recorder watcher passed");
+        assert!(Arc::ptr_eq(&passed, &runtime.watcher));
+        assert!(passed.read_browser_sites_enabled());
+        assert_eq!(passed.disabled_browsers_snapshot(), vec!["org.mozilla.firefox".to_owned()]);
+
+        let mut next = runtime.settings();
+        next.read_browser_sites = false;
+        next.disabled_browsers = vec!["app.zen_browser.zen".into()];
+        runtime.save_settings(app.handle(), next).await.unwrap();
+        assert!(!passed.read_browser_sites_enabled());
+        assert_eq!(passed.disabled_browsers_snapshot(), vec!["app.zen_browser.zen".to_owned()]);
+
+        let mut stop = runtime.settings();
+        stop.mode = TrackingMode::Off;
+        runtime.save_settings(app.handle(), stop).await.unwrap();
     }
 
     #[tokio::test]

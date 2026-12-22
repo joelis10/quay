@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import type { Platform } from "../bindings";
 import { callCommand } from "../timesheet/commands";
 
-/** Platform for tray labels and shortcut hints, safe before appInfo resolves. */
-export function useTrayPlatform(): Platform {
-  const [platform, setPlatform] = useState<Platform>("macos");
+/** Platform once appInfo resolves, or null while it is still unknown. */
+export function useKnownPlatform(): Platform | null {
+  const [platform, setPlatform] = useState<Platform | null>(null);
   useEffect(() => {
     let live = true;
     void callCommand<{ platform: Platform }>("appInfo").then((result) => {
@@ -17,4 +17,9 @@ export function useTrayPlatform(): Platform {
     };
   }, []);
   return platform;
+}
+
+/** Platform for tray labels and shortcut hints, safe before appInfo resolves. */
+export function useTrayPlatform(): Platform {
+  return useKnownPlatform() ?? "macos";
 }

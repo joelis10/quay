@@ -17,6 +17,7 @@ import {
   type ActivityRuleList,
   type AppInfo,
   type BrowserCapability,
+  type BrowserFamily,
   type InstalledBrowserInfo,
   type Platform,
   type RecentActivityApp,
@@ -30,7 +31,7 @@ import { callCommand } from "../timesheet/commands";
 import { shortcutFromKeyPress } from "../timesheet/shortcut";
 import { useTrackingStatus } from "../timesheet/useActivity";
 import { keepRunningLabel } from "../tray/format";
-import { useTrayPlatform } from "../tray/useTrayPlatform";
+import { useKnownPlatform } from "../tray/useTrayPlatform";
 import { Icon, Spinner } from "../ui/Icon";
 import { SkeletonBar } from "../ui/Skeleton";
 
@@ -940,25 +941,30 @@ export function ActivityRulesBlock() {
 type BrowserRow = {
   appId: string;
   name: string;
+  kind: BrowserFamily | null;
   icon: string | null;
   capability: BrowserCapability | null;
   needsRestart: boolean;
   missing: boolean;
 };
 
-function browserTagTitle(row: BrowserRow, platform: string, readSites: boolean): string {
+function browserTagTitle(row: BrowserRow, platform: string | null, readSites: boolean): string {
   if (row.needsRestart) {
-    return "This browser was opened before Read sites in browsers was turned on. Restart it to read the page address.";
+    return "This browser was opened before Read sites in Firefox and Zen was turned on. Restart it to read the page address.";
   }
   if (row.capability === "sites") {
     return platform === "linux"
-      ? "Records the site and page address through the accessibility interface, as well as the window title."
+      ? "Records the site and page address through your desktop's accessibility support, as well as the window title."
       : "Records the site and page address as well as the window title.";
   }
   if (platform === "linux") {
-    return readSites
-      ? "Records the window title only. Quay can't read the page address in this browser yet."
-      : "Records the window title only. Turn on Read sites in browsers to read addresses in Chromium and Firefox browsers.";
+    if (row.kind === "chromium") {
+      return "Records the window title only. Sites can't be read in Chromium browsers on Linux yet.";
+    }
+    if (row.kind === "firefox" && !readSites) {
+      return "Records the window title only. Turn on Read sites in Firefox and Zen to read the address bar.";
+    }
+    return "Records the window title only. Quay can't read the page address in this browser yet.";
   }
   return "Records the window title only. Quay can't read the page address in this browser yet.";
 }
@@ -982,7 +988,7 @@ export function BrowsersBlock() {
     updateDisabledBrowsers,
     updateReadBrowserSites,
   } = useSharedTrackingSettings();
-  const platform = useTrayPlatform();
+  const platform = useKnownPlatform();
   const [browsers, setBrowsers] = useState<InstalledBrowserInfo[] | null>(null);
   const [browsersError, setBrowsersError] = useState<string | null>(null);
   const [rescanBusy, setRescanBusy] = useState(false);
@@ -1116,6 +1122,7 @@ export function BrowsersBlock() {
       appId,
       name: appId,
       icon: null,
+      kind: null,
       capability: null,
       needsRestart: false,
       missing: true,
@@ -1125,6 +1132,7 @@ export function BrowsersBlock() {
     ...installed.map((browser) => ({
       appId: browser.appId,
       name: browser.name,
+      kind: browser.kind,
       icon: browser.icon ?? null,
       capability: browser.capability,
       needsRestart: browser.needsRestart === true,
@@ -1141,27 +1149,44 @@ export function BrowsersBlock() {
   const errorMessageText = settingsError ?? browsersError ?? saveError;
 
   const readSites = settings?.readBrowserSites ?? false;
-  const linux = platform === "linux";
 
   return (
     <div className="block ts-browsers-block">
       <h3>Browsers</h3>
-      {linux ? (
+      {platform === null ? (
+        <div
+          className="box ts-read-sites-box ts-read-sites-loading"
+          aria-busy="true"
+          aria-label="Loading browser settings"
+        >
+          <div className="opt ts-read-sites-row">
+            <div className="txt ts-read-sites-skel-txt">
+              <span>
+                <SkeletonBar col={0} width="44%" />
+              </span>
+              <span>
+                <SkeletonBar col={1} width="78%" />
+              </span>
+            </div>
+            <span className="ts-browser-skel-switch" aria-hidden="true" />
+          </div>
+        </div>
+      ) : platform === "linux" ? (
         <div className="box ts-read-sites-box">
           <div className="opt ts-read-sites-row">
             <div className="txt">
-              <b>Read sites in browsers</b>
-              <span>Quay turns on the accessibility interface for this session to read the address bar.</span>
+              <b>Read sites in Firefox and Zen</b>
               <span>
-                Browsers opened before switching it on need a restart. Other apps may use a little
-                more memory.
+                Quay turns on your desktop's accessibility support while tracking, which other apps
+                may also use.
               </span>
+              <span>Restart Firefox or Zen after switching this on.</span>
             </div>
             <label className="sw">
               <input
                 type="checkbox"
                 role="switch"
-                aria-label="Read sites in browsers"
+                aria-label="Read sites in Firefox and Zen"
                 checked={readSites}
                 disabled={!settings}
                 onChange={(event) => void toggleReadSites(event.target.checked)}
@@ -1217,7 +1242,7 @@ export function BrowsersBlock() {
                         >
                           Not installed
                         </span>
-                      ) : row.needsRestart ? (
+                      ) : row.needsRestart && row.kind === "firefox" ? (
                         <span className="tag warn" title={browserTagTitle(row, platform, readSites)}>
                           Restart to read sites
                         </span>
