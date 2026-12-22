@@ -8,6 +8,7 @@
 pub mod activity;
 pub mod app_visibility;
 pub mod browsers;
+pub mod click_watch;
 pub mod notifications;
 pub mod secrets;
 pub mod session;

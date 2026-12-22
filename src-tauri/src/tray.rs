@@ -50,8 +50,17 @@ const POPOVER_WIDTH: f64 = 320.0;
 const POPOVER_HEIGHT: f64 = 320.0;
 /// Small backstop after any hide.
 const REOPEN_DEBOUNCE_MS: u64 = 120;
-/// A tray click only counts as the click-up that closed the popover when it
-/// arrives shortly after the focus-loss hide caused by pressing the icon.
+/// A tray click only counts as the click-up (or ksni activation) that closed
+/// the popover when it arrives shortly after the focus-loss hide caused by
+/// pressing the icon.
+///
+/// On Linux the popover hides on the raw X11 press and the StatusNotifierItem
+/// activation arrives on button release over D-Bus, so allow a slower press
+/// and panel latency there.
+#[cfg(target_os = "linux")]
+const FOCUS_LOSS_CONSUME_MS: u64 = 1_000;
+/// On macOS the click that closes arrives with the focus-loss hide.
+#[cfg(not(target_os = "linux"))]
 const FOCUS_LOSS_CONSUME_MS: u64 = 500;
 /// How long the popover waits to gain focus after showing before treating
 /// focus-based auto-hide as unavailable (for example on Wayland).
@@ -175,6 +184,8 @@ pub struct TrayState {
     model: StdMutex<Option<TrayModel>>,
     toggle: StdMutex<PopoverToggle>,
     focus: StdMutex<FocusTracker>,
+    #[cfg(target_os = "linux")]
+    click_watch: StdMutex<Option<quay_platform::click_watch::ClickWatcher>>,
     popover_loaded: AtomicBool,
     pending_show: StdMutex<Option<PendingShow>>,
 }
@@ -198,6 +209,8 @@ impl TrayState {
             model: StdMutex::new(None),
             toggle: StdMutex::new(PopoverToggle::default()),
             focus: StdMutex::new(FocusTracker::default()),
+            #[cfg(target_os = "linux")]
+            click_watch: StdMutex::new(None),
             popover_loaded: AtomicBool::new(false),
             pending_show: StdMutex::new(None),
         }
@@ -309,9 +322,10 @@ enum FocusDecision {
     KeepOpen,
 }
 
-/// Tracks whether the popover gained focus within about 300 ms of showing.
-/// If it never got focus (for example on Wayland), focus loss does not hide
-/// it; Escape, the close action and the tray icon toggle remain available.
+/// Tracks whether the popover gained focus after showing. If it never got
+/// focus (for example on Wayland), focus loss does not hide it; Escape, the
+/// close action and the tray icon toggle remain available. Focus that arrives
+/// after about 300 ms still counts as focused, so its later loss hides.
 #[derive(Debug, Clone, Default)]
 struct FocusTracker {
     shown_at_ms: Option<u64>,
@@ -335,12 +349,8 @@ impl FocusTracker {
     fn on_focus(&mut self, focused: bool, now_ms: u64) -> FocusDecision {
         let Some(shown_at) = self.shown_at_ms else { return FocusDecision::Ignore };
         if focused {
-            if now_ms.saturating_sub(shown_at) <= FOCUS_WAIT_MS {
-                self.focused = true;
-            } else {
-                self.timed_out = true;
-                self.focused = false;
-            }
+            self.focused = true;
+            self.timed_out = false;
             FocusDecision::Ignore
         } else if self.focused {
             self.focused = false;
@@ -386,6 +396,83 @@ impl RectF {
         dx.hypot(dy)
     }
 }
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClickAwayDecision {
+    Ignore,
+    Hide,
+}
+
+/// Decides what a global mouse press does to the popover. Both the press
+/// position and the popover rect are physical pixels: X11 root coordinates
+/// span all screens, matching Tauri's `outer_position` / `outer_size`.
+#[cfg(any(target_os = "linux", test))]
+fn click_away_decision(visible: bool, popover: Option<RectF>, x: f64, y: f64) -> ClickAwayDecision {
+    if !visible {
+        return ClickAwayDecision::Ignore;
+    }
+    let Some(popover) = popover else { return ClickAwayDecision::Ignore };
+    if popover.contains(x, y) { ClickAwayDecision::Ignore } else { ClickAwayDecision::Hide }
+}
+
+#[cfg(target_os = "linux")]
+fn popover_physical_rect<R: Runtime>(window: &WebviewWindow<R>) -> Option<RectF> {
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    if size.width == 0 || size.height == 0 {
+        return None;
+    }
+    Some(RectF {
+        x: f64::from(position.x),
+        y: f64::from(position.y),
+        width: f64::from(size.width),
+        height: f64::from(size.height),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn start_click_watch<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<TrayState>() else { return };
+    let mut slot = state.click_watch.lock().unwrap_or_else(PoisonError::into_inner);
+    if slot.is_some() {
+        return;
+    }
+    let handle = app.clone();
+    match quay_platform::click_watch::ClickWatcher::start(move |x, y| {
+        let main_handle = handle.clone();
+        if let Err(error) = handle.run_on_main_thread(move || handle_global_click(&main_handle, x, y)) {
+            tracing::debug!("could not handle a global click on the main thread: {error}");
+        }
+    }) {
+        Ok(watcher) => *slot = Some(watcher),
+        Err(error) => tracing::debug!("click-away watching is unavailable: {error}"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stop_click_watch<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        let watcher = state.click_watch.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(watcher);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn handle_global_click<R: Runtime>(app: &AppHandle<R>, x: f64, y: f64) {
+    let Some(state) = app.try_state::<TrayState>() else { return };
+    let visible = state.toggle.lock().unwrap_or_else(PoisonError::into_inner).is_visible();
+    let popover = app.get_webview_window(TRAY_WINDOW).and_then(|window| popover_physical_rect(&window));
+    if click_away_decision(visible, popover, x, y) == ClickAwayDecision::Hide {
+        hide_popover_with_cause(app, HideCause::FocusLost);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn start_click_watch<R: Runtime>(_app: &AppHandle<R>) {}
+
+#[cfg(not(target_os = "linux"))]
+fn stop_click_watch<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct LogicalMonitor {
@@ -769,6 +856,7 @@ fn hide_popover_with_cause<R: Runtime>(app: &AppHandle<R>, cause: HideCause) {
     } else {
         false
     };
+    stop_click_watch(app);
     if let Some(app_state) = app.try_state::<AppState>() {
         app_state.tracking.set_popover_overlay(false);
     }
@@ -851,6 +939,7 @@ fn show_popover_at<R: Runtime>(app: &AppHandle<R>, pending: PendingShow) {
         state.toggle.lock().unwrap_or_else(PoisonError::into_inner).on_shown();
         state.focus.lock().unwrap_or_else(PoisonError::into_inner).on_shown(now);
     }
+    start_click_watch(app);
     let event = TrayPopoverShown {};
     if let Err(error) = event.emit_to(app, EventTarget::webview_window(TRAY_WINDOW)) {
         tracing::debug!("could not emit tray popover shown: {error}");
@@ -1193,7 +1282,11 @@ mod tests {
         // Just outside the consume window also opens.
         toggle.on_shown();
         toggle.on_hidden(HideCause::FocusLost, 70_000);
-        assert_eq!(toggle.on_tray_click(70_501), TrayClickAction::Show);
+        let within = 70_000 + FOCUS_LOSS_CONSUME_MS;
+        assert_eq!(toggle.on_tray_click(within), TrayClickAction::Ignore);
+        toggle.on_shown();
+        toggle.on_hidden(HideCause::FocusLost, 70_000);
+        assert_eq!(toggle.on_tray_click(within + 1), TrayClickAction::Show);
 
         // Other hides clear the consume flag; the small debounce still applies.
         toggle.on_shown();
@@ -1216,17 +1309,55 @@ mod tests {
         assert_eq!(focus.on_focus(false, 5_100), FocusDecision::Ignore);
         focus.on_hidden();
 
-        // Focus gained after the 300 ms window does not re-enable auto-hide.
-        focus.on_shown(10_000);
-        assert_eq!(focus.on_focus(true, 10_400), FocusDecision::Ignore);
-        assert!(focus.timed_out);
-        assert_eq!(focus.on_focus(false, 10_500), FocusDecision::KeepOpen);
-        focus.on_hidden();
-
         focus.on_shown(20_000);
         assert_eq!(focus.on_focus(false, 20_100), FocusDecision::Ignore);
         assert_eq!(focus.on_focus(false, 20_300), FocusDecision::KeepOpen);
         assert!(focus.timed_out);
+    }
+
+    #[test]
+    fn late_focus_counts_as_focused_and_its_later_loss_hides() {
+        let mut focus = FocusTracker::default();
+        focus.on_shown(10_000);
+        assert_eq!(focus.on_focus(true, 10_400), FocusDecision::Ignore);
+        assert!(focus.focused);
+        assert!(!focus.timed_out);
+        assert_eq!(focus.on_focus(false, 10_500), FocusDecision::Hide);
+        assert_eq!(focus.on_focus(false, 10_600), FocusDecision::Ignore);
+
+        // Focus arriving after a timeout (a first unfocused event) still
+        // counts, and its later loss hides the popover.
+        focus.on_shown(20_000);
+        assert_eq!(focus.on_focus(false, 20_400), FocusDecision::KeepOpen);
+        assert_eq!(focus.on_focus(true, 21_000), FocusDecision::Ignore);
+        assert!(focus.focused);
+        assert!(!focus.timed_out);
+        assert_eq!(focus.on_focus(false, 22_000), FocusDecision::Hide);
+    }
+
+    #[test]
+    fn click_away_decision_uses_physical_root_coordinates_across_monitors() {
+        let popover = RectF { x: 2880.0, y: 40.0, width: 320.0, height: 320.0 };
+        // Only hides while visible and when the popover rect is known.
+        assert_eq!(click_away_decision(false, Some(popover), 100.0, 100.0), ClickAwayDecision::Ignore);
+        assert_eq!(click_away_decision(true, None, 100.0, 100.0), ClickAwayDecision::Ignore);
+        // Click on the primary monitor, to the left of the popover.
+        assert_eq!(click_away_decision(true, Some(popover), 100.0, 100.0), ClickAwayDecision::Hide);
+        // Inside the popover on the secondary monitor, including top-left.
+        assert_eq!(click_away_decision(true, Some(popover), 2880.0, 40.0), ClickAwayDecision::Ignore);
+        assert_eq!(click_away_decision(true, Some(popover), 3199.0, 359.0), ClickAwayDecision::Ignore);
+        // Right/bottom edges are outside and just past the left/top are too.
+        assert_eq!(click_away_decision(true, Some(popover), 3200.0, 360.0), ClickAwayDecision::Hide);
+        assert_eq!(click_away_decision(true, Some(popover), 2879.0, 100.0), ClickAwayDecision::Hide);
+        assert_eq!(click_away_decision(true, Some(popover), 3000.0, 39.0), ClickAwayDecision::Hide);
+
+        // A monitor arrangement with negative physical coordinates.
+        let left = RectF { x: -1920.0, y: 0.0, width: 640.0, height: 480.0 };
+        assert_eq!(click_away_decision(true, Some(left), -1920.0, 0.0), ClickAwayDecision::Ignore);
+        assert_eq!(click_away_decision(true, Some(left), -1900.0, 60.0), ClickAwayDecision::Ignore);
+        assert_eq!(click_away_decision(true, Some(left), -1281.0, 479.0), ClickAwayDecision::Ignore);
+        assert_eq!(click_away_decision(true, Some(left), -1280.0, 60.0), ClickAwayDecision::Hide);
+        assert_eq!(click_away_decision(true, Some(left), 185.0, 60.0), ClickAwayDecision::Hide);
     }
 
     #[test]
