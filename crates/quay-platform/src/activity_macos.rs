@@ -255,6 +255,9 @@ impl Watcher {
         if opened { Ok(()) } else { Err(ActivityError::Failed("could not open System Settings".into())) }
     }
 
+    /// Linux-only setting; macOS reads browser URLs through Accessibility.
+    pub fn set_read_browser_sites(&self, _enabled: bool) {}
+
     #[must_use]
     pub fn idle_state(&self) -> IdleState {
         // `kCGAnyInputEventType` is `(CGEventType)~0` in CGEventTypes.h.

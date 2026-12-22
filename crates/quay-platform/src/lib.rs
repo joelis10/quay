@@ -5,8 +5,14 @@
 //! `unsafe` is denied crate-wide. FFI modules opt in with
 //! `#[allow(unsafe_code)]` and a `// SAFETY:` comment on every block.
 
+#[cfg(any(target_os = "linux", test))]
+mod a11y_flags;
 pub mod activity;
 pub mod app_visibility;
+#[cfg(target_os = "linux")]
+mod atspi_linux;
+#[cfg(any(target_os = "linux", test))]
+mod atspi_tree;
 pub mod browsers;
 pub mod notifications;
 pub mod secrets;

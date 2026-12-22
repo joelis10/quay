@@ -30,6 +30,7 @@ import { callCommand } from "../timesheet/commands";
 import { shortcutFromKeyPress } from "../timesheet/shortcut";
 import { useTrackingStatus } from "../timesheet/useActivity";
 import { keepRunningLabel } from "../tray/format";
+import { useTrayPlatform } from "../tray/useTrayPlatform";
 import { Icon, Spinner } from "../ui/Icon";
 import { SkeletonBar } from "../ui/Skeleton";
 
@@ -185,6 +186,10 @@ type TrackingSettingsStore = {
     mutate: (current: string[]) => string[],
     errorFallback?: string,
   ) => Promise<SaveOutcome>;
+  updateReadBrowserSites: (
+    enabled: boolean,
+    errorFallback?: string,
+  ) => Promise<SaveOutcome>;
 };
 
 const TrackingSettingsContext = createContext<TrackingSettingsStore | null>(null);
@@ -286,12 +291,39 @@ function useTrackingSettingsStore(enabled = true): TrackingSettingsStore {
     return { ok: false, error };
   };
 
+  const updateReadBrowserSites = async (
+    enabled: boolean,
+    errorFallback = "Couldn't save tracking settings",
+  ): Promise<SaveOutcome> => {
+    const current = settingsRef.current;
+    if (!current) return { ok: false, error: errorFallback };
+    const previous = current;
+    const mutation = ++mutationRef.current;
+    apply({ ...current, readBrowserSites: enabled });
+    const result = await enqueueSave(() => callCommand<TrackingSettings>("setReadBrowserSites", enabled));
+    if (result?.status === "ok") {
+      if (aliveRef.current && mutation === mutationRef.current) apply(result.data);
+      return { ok: true, data: result.data };
+    }
+    const error = result?.status === "error" ? errorMessage(result.error, errorFallback) : errorFallback;
+    if (aliveRef.current && mutation === mutationRef.current) apply(previous);
+    return { ok: false, error };
+  };
+
   const retry = () => {
     setLoadError(null);
     load();
   };
 
-  return { settings, loadError, saving, retry, saveSettings, updateDisabledBrowsers };
+  return {
+    settings,
+    loadError,
+    saving,
+    retry,
+    saveSettings,
+    updateDisabledBrowsers,
+    updateReadBrowserSites,
+  };
 }
 
 export function TrackingSettingsProvider({ children }: { children: ReactNode }) {
@@ -910,8 +942,26 @@ type BrowserRow = {
   name: string;
   icon: string | null;
   capability: BrowserCapability | null;
+  needsRestart: boolean;
   missing: boolean;
 };
+
+function browserTagTitle(row: BrowserRow, platform: string, readSites: boolean): string {
+  if (row.needsRestart) {
+    return "This browser was opened before Read sites in browsers was turned on. Restart it to read the page address.";
+  }
+  if (row.capability === "sites") {
+    return platform === "linux"
+      ? "Records the site and page address through the accessibility interface, as well as the window title."
+      : "Records the site and page address as well as the window title.";
+  }
+  if (platform === "linux") {
+    return readSites
+      ? "Records the window title only. Quay can't read the page address in this browser yet."
+      : "Records the window title only. Turn on Read sites in browsers to read addresses in Chromium and Firefox browsers.";
+  }
+  return "Records the window title only. Quay can't read the page address in this browser yet.";
+}
 
 const BROWSER_SKELETON_ROWS = 6;
 
@@ -930,7 +980,9 @@ export function BrowsersBlock() {
     saving,
     retry: retrySettings,
     updateDisabledBrowsers,
+    updateReadBrowserSites,
   } = useSharedTrackingSettings();
+  const platform = useTrayPlatform();
   const [browsers, setBrowsers] = useState<InstalledBrowserInfo[] | null>(null);
   const [browsersError, setBrowsersError] = useState<string | null>(null);
   const [rescanBusy, setRescanBusy] = useState(false);
@@ -989,6 +1041,7 @@ export function BrowsersBlock() {
           browser.icon ?? "",
           browser.kind,
           browser.capability,
+          browser.needsRestart ? "restart" : "",
         ].join("\u0000"),
       )
       .sort()
@@ -1031,6 +1084,25 @@ export function BrowsersBlock() {
     if (!outcome.ok) setSaveError(outcome.error);
   };
 
+  const toggleReadSites = async (enabled: boolean) => {
+    setSaveError(null);
+    const outcome = await updateReadBrowserSites(enabled);
+    if (!aliveRef.current) return;
+    if (!outcome.ok) {
+      setSaveError(outcome.error);
+      return;
+    }
+    // Capability tags and restart hints are computed from the setting by the
+    // backend, so refresh the cached raw list's view.
+    const seq = ++loadSeqRef.current;
+    const result = await callCommand<InstalledBrowserInfo[]>("installedBrowsers", false);
+    if (!aliveRef.current || seq !== loadSeqRef.current) return;
+    if (result?.status === "ok" && Array.isArray(result.data)) {
+      setBrowsers(result.data);
+      setBrowsersError(null);
+    }
+  };
+
   const installed = browsers ?? [];
   const installedKeys = new Set(installed.map((browser) => browser.appId.toLowerCase()));
   const disabled = settings?.disabledBrowsers ?? [];
@@ -1040,7 +1112,14 @@ export function BrowsersBlock() {
     const key = appId.toLowerCase();
     if (installedKeys.has(key) || seenMissing.has(key)) continue;
     seenMissing.add(key);
-    missing.push({ appId, name: appId, icon: null, capability: null, missing: true });
+    missing.push({
+      appId,
+      name: appId,
+      icon: null,
+      capability: null,
+      needsRestart: false,
+      missing: true,
+    });
   }
   const rows: BrowserRow[] = [
     ...installed.map((browser) => ({
@@ -1048,6 +1127,7 @@ export function BrowsersBlock() {
       name: browser.name,
       icon: browser.icon ?? null,
       capability: browser.capability,
+      needsRestart: browser.needsRestart === true,
       missing: false,
     })),
     ...missing,
@@ -1060,9 +1140,37 @@ export function BrowsersBlock() {
   const loading = browsers === null;
   const errorMessageText = settingsError ?? browsersError ?? saveError;
 
+  const readSites = settings?.readBrowserSites ?? false;
+  const linux = platform === "linux";
+
   return (
     <div className="block ts-browsers-block">
       <h3>Browsers</h3>
+      {linux ? (
+        <div className="box ts-read-sites-box">
+          <div className="opt ts-read-sites-row">
+            <div className="txt">
+              <b>Read sites in browsers</b>
+              <span>Quay turns on the accessibility interface for this session to read the address bar.</span>
+              <span>
+                Browsers opened before switching it on need a restart. Other apps may use a little
+                more memory.
+              </span>
+            </div>
+            <label className="sw">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="Read sites in browsers"
+                checked={readSites}
+                disabled={!settings}
+                onChange={(event) => void toggleReadSites(event.target.checked)}
+              />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        </div>
+      ) : null}
       <div className="box ts-browsers-box" aria-busy={loading || undefined}>
         <table className="ts-browsers-table" aria-label={loading ? "Loading browsers" : "Browsers"}>
           <tbody>
@@ -1109,18 +1217,16 @@ export function BrowsersBlock() {
                         >
                           Not installed
                         </span>
+                      ) : row.needsRestart ? (
+                        <span className="tag warn" title={browserTagTitle(row, platform, readSites)}>
+                          Restart to read sites
+                        </span>
                       ) : row.capability === "sites" ? (
-                        <span
-                          className="tag ok"
-                          title="Records the site and page address as well as the window title."
-                        >
+                        <span className="tag ok" title={browserTagTitle(row, platform, readSites)}>
                           Sites
                         </span>
                       ) : (
-                        <span
-                          className="tag"
-                          title="Records the window title only. Quay can't read the page address in this browser yet."
-                        >
+                        <span className="tag" title={browserTagTitle(row, platform, readSites)}>
                           Titles only
                         </span>
                       )}

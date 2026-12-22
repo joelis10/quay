@@ -81,6 +81,7 @@ beforeEach(() => {
     idlePauseMinutes: 5,
     retentionDays: 30,
     shortestActivitySeconds: 60,
+    readBrowserSites: false,
   };
   activity = {
     current: {

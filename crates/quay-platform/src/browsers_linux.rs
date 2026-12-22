@@ -71,3 +71,9 @@ fn dedupe_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
 pub fn installed_browsers() -> Vec<InstalledBrowser> {
     discover_linux_browsers(&application_dirs(), &icon_bases())
 }
+
+/// Running Chromium/Firefox-family browsers that are on the accessibility bus
+/// without a readable address field yet.
+pub fn browsers_needing_restart(browsers: &[InstalledBrowser]) -> Vec<String> {
+    crate::atspi_linux::browsers_needing_restart(browsers)
+}

@@ -1084,6 +1084,13 @@ impl ActivityWatcher {
         self.inner.open_accessibility_settings()
     }
 
+    /// Linux: enables or disables reading browser addresses through the
+    /// accessibility bus while recording (and reconciles the runtime flags).
+    /// No-op on platforms that read pages another way.
+    pub fn set_read_browser_sites(&self, enabled: bool) {
+        self.inner.set_read_browser_sites(enabled);
+    }
+
     /// Seconds since the last keyboard or mouse input, or why that could not
     /// be read.
     #[must_use]

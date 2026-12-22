@@ -1075,6 +1075,8 @@ button.ts-act-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ts-keep-running-box { margin-top: 10px; }
 
 /* Settings › Timesheet: Browsers */
+.ts-read-sites-box { margin-bottom: 10px; }
+.ts-read-sites-row .txt > span { margin-top: 2px; }
 .ts-browsers-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ts-browsers-table td {
   height: 48px;

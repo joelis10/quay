@@ -34,6 +34,9 @@ impl Watcher {
         Err(ActivityError::Unsupported)
     }
 
+    /// Reading browser addresses through AT-SPI is Linux-only.
+    pub fn set_read_browser_sites(&self, _enabled: bool) {}
+
     #[must_use]
     pub fn idle_state(&self) -> IdleState {
         IdleState::Unavailable
