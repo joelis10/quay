@@ -1594,7 +1594,9 @@ impl TrackingRuntime {
 
     fn should_record(&self) -> bool {
         let settings = self.settings();
-        if !self.watcher.supported() {
+        // Unit tests drive the recorder through `inject_test_event`, so they
+        // don't depend on the machine having a display (headless Linux CI).
+        if !cfg!(test) && !self.watcher.supported() {
             return false;
         }
         match settings.mode {
