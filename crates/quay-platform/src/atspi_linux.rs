@@ -44,6 +44,34 @@ use super::atspi_tree::{
 use super::browser_read::{AddressCache, AddressKey, BrowserPageRead, BrowserPageSource, CachedAddress};
 use super::browsers::InstalledBrowser;
 
+/// Builds a proxy with property caching off. zbus caches properties by
+/// default: the first property read then issues `GetAll` and adds a
+/// `PropertiesChanged` match rule for that object, several round trips per
+/// tree node, which blew the read budget on a real Firefox (every read failed
+/// closed) and made Qt apps log "does not implement GetAll". Without caching a
+/// property read is a single `Get`.
+fn uncached_proxy<'a, D, P, I>(
+    conn: &Connection,
+    destination: D,
+    path: P,
+    interface: I,
+) -> zbus::Result<Proxy<'a>>
+where
+    D: TryInto<zbus::names::BusName<'a>>,
+    P: TryInto<zbus::zvariant::ObjectPath<'a>>,
+    I: TryInto<zbus::names::InterfaceName<'a>>,
+    D::Error: Into<zbus::Error>,
+    P::Error: Into<zbus::Error>,
+    I::Error: Into<zbus::Error>,
+{
+    zbus::blocking::proxy::Builder::<Proxy<'a>>::new(conn)
+        .destination(destination)?
+        .path(path)?
+        .interface(interface)?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+}
+
 const A11Y_BUS_SERVICE: &str = "org.a11y.Bus";
 const A11Y_BUS_PATH: &str = "/org/a11y/bus";
 const A11Y_BUS_INTERFACE: &str = "org.a11y.Bus";
@@ -81,7 +109,7 @@ struct ZbusStatusBus {
 
 impl A11yStatusBus for ZbusStatusBus {
     fn read_is_enabled(&mut self) -> Result<bool, FlagError> {
-        let proxy = Proxy::new(&self.conn, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_STATUS_INTERFACE)
+        let proxy = uncached_proxy(&self.conn, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_STATUS_INTERFACE)
             .map_err(|_| FlagError::Failed)?;
         match proxy.get_property::<bool>("IsEnabled") {
             Ok(value) => Ok(value),
@@ -100,7 +128,7 @@ impl A11yStatusBus for ZbusStatusBus {
     }
 
     fn set_is_enabled(&mut self, enabled: bool) -> Result<(), FlagError> {
-        let proxy = Proxy::new(&self.conn, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_STATUS_INTERFACE)
+        let proxy = uncached_proxy(&self.conn, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_STATUS_INTERFACE)
             .map_err(|_| FlagError::Failed)?;
         proxy.set_property("IsEnabled", enabled).map_err(|_| FlagError::Failed)
     }
@@ -148,7 +176,7 @@ impl LiveNode<'_> {
     }
 
     fn accessible(&self) -> Result<Proxy<'_>, AtspiError> {
-        Proxy::new(&self.client.conn, self.bus.as_ref(), self.path.as_ref(), ACCESSIBLE_INTERFACE)
+        uncached_proxy(&self.client.conn, self.bus.as_ref(), self.path.as_ref(), ACCESSIBLE_INTERFACE)
             .map_err(|_| self.fail())
     }
 }
@@ -202,7 +230,7 @@ impl AtspiNode for LiveNode<'_> {
 
     fn text(&self) -> Result<String, AtspiError> {
         self.check_budget()?;
-        let proxy = Proxy::new(&self.client.conn, self.bus.as_ref(), self.path.as_ref(), TEXT_INTERFACE)
+        let proxy = uncached_proxy(&self.client.conn, self.bus.as_ref(), self.path.as_ref(), TEXT_INTERFACE)
             .map_err(|_| self.fail())?;
         let count: i32 = proxy.get_property("CharacterCount").map_err(|_| self.fail())?;
         self.check_budget()?;
@@ -241,7 +269,7 @@ impl AtspiClient {
         if budget.expired() {
             return Err(AtspiError);
         }
-        let proxy = Proxy::new(&session, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_BUS_INTERFACE)
+        let proxy = uncached_proxy(&session, A11Y_BUS_SERVICE, A11Y_BUS_PATH, A11Y_BUS_INTERFACE)
             .map_err(|_| fail(budget))?;
         if budget.expired() {
             return Err(AtspiError);
@@ -265,7 +293,7 @@ impl AtspiClient {
         if budget.expired() {
             return Err(AtspiError);
         }
-        let proxy = Proxy::new(&self.conn, bus, path, ACCESSIBLE_INTERFACE).map_err(|_| fail(budget))?;
+        let proxy = uncached_proxy(&self.conn, bus, path, ACCESSIBLE_INTERFACE).map_err(|_| fail(budget))?;
         let name = proxy.get_property::<String>("Name").map_err(|_| fail(budget))?;
         if budget.expired() {
             return Err(AtspiError);
@@ -278,7 +306,7 @@ impl AtspiClient {
             return Err(AtspiError);
         }
         let proxy =
-            Proxy::new(&self.conn, DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE).map_err(|_| fail(budget))?;
+            uncached_proxy(&self.conn, DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE).map_err(|_| fail(budget))?;
         let pid = proxy.call::<_, _, u32>("GetConnectionUnixProcessID", &(bus,)).map_err(|_| fail(budget))?;
         if budget.expired() {
             return Err(AtspiError);
@@ -290,7 +318,7 @@ impl AtspiClient {
         if budget.expired() {
             return Err(AtspiError);
         }
-        let proxy = Proxy::new(&self.conn, REGISTRY_SERVICE, REGISTRY_ROOT, ACCESSIBLE_INTERFACE)
+        let proxy = uncached_proxy(&self.conn, REGISTRY_SERVICE, REGISTRY_ROOT, ACCESSIBLE_INTERFACE)
             .map_err(|_| fail(budget))?;
         let raw: Vec<(String, OwnedObjectPath)> = proxy.call("GetChildren", &()).map_err(|_| fail(budget))?;
         if budget.expired() {

@@ -243,6 +243,38 @@ pub fn export_bindings(builder: &Builder<tauri::Wry>) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Runs the normal quit on SIGTERM, SIGINT or SIGHUP (session end, `kill`,
+/// Ctrl+C), so shutdown still restores what Quay changed, such as the Linux
+/// accessibility flag, and saves the open activity span. Without this the
+/// default action kills the process and nothing is restored until the next
+/// start. A second signal exits at once in case shutdown is stuck.
+#[cfg(unix)]
+fn quit_on_signals(app: tauri::AppHandle) {
+    use tokio::signal::unix::{SignalKind, signal};
+    tauri::async_runtime::spawn(async move {
+        let (Ok(mut term), Ok(mut int), Ok(mut hup)) =
+            (signal(SignalKind::terminate()), signal(SignalKind::interrupt()), signal(SignalKind::hangup()))
+        else {
+            tracing::warn!("could not listen for quit signals");
+            return;
+        };
+        let mut quitting = false;
+        loop {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+                _ = hup.recv() => {}
+            }
+            if quitting {
+                std::process::exit(1);
+            }
+            quitting = true;
+            tracing::info!("quit signal received; shutting down");
+            app.exit(0);
+        }
+    });
+}
+
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -304,6 +336,8 @@ pub fn run() {
             if let Err(error) = tray::setup(app.handle()) {
                 tracing::warn!("could not set up the tray icon: {error}");
             }
+            #[cfg(unix)]
+            quit_on_signals(app.handle().clone());
 
             // Resume the saved session without blocking the window.
             let handle = app.handle().clone();
