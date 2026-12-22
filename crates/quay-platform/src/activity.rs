@@ -296,7 +296,7 @@ const CHROMIUM_APP_IDS: &[&str] = &[
 ];
 
 /// Browser bundle identifiers checked directly with LaunchServices on macOS.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 pub(crate) fn known_browser_app_ids() -> Vec<&'static str> {
     let mut ids = vec![
         "com.apple.Safari",
