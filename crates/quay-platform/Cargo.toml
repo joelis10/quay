@@ -36,6 +36,7 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures.workspace = true
+gtk = { version = "0.19", features = ["v3_24"] }
 x11rb = { version = "0.13", default-features = false, features = ["screensaver", "xinput"] }
 zbus = "5"
 

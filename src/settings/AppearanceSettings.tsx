@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
-import { commands, type ColourSource, type SpaceSummary } from "../bindings";
+import { commands, type ColourSource, type SpaceSummary, type TitleBarStyle } from "../bindings";
 import { errorText, useSpaces } from "../data/hooks";
 import { useAppliedAccent, useAppliedSidebarTint, useAppliedTheme } from "../shell/useAppearance";
+import { useTitleBar } from "../shell/useTitleBar";
 import type { ThemeMode } from "../shell/theme";
 import { ColourPicker } from "../ui/ColourPicker";
 import { spaceStyle } from "../ui/colour";
@@ -28,6 +29,11 @@ const THEMES: { value: ThemeMode; label: string }[] = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" },
+];
+
+const TITLE_BARS: { value: TitleBarStyle; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "combined", label: "Combined" },
 ];
 
 type PickerState =
@@ -118,6 +124,9 @@ export function AppearanceSettings() {
   const [accent, setAccent, accentReady] = useAppliedAccent();
   const [sidebarTint, setSidebarTint, sidebarTintReady] = useAppliedSidebarTint();
   const [skinTone, setSkinTone] = useEmojiSkinTone();
+  const [titleBar, setTitleBar] = useTitleBar();
+  const [restarting, setRestarting] = useState(false);
+  const [titleBarError, setTitleBarError] = useState<string | null>(null);
   const spaces = useSpaces();
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -193,6 +202,32 @@ export function AppearanceSettings() {
     if (alive.current) setSavingKey(null);
   };
 
+  const chooseTitleBar = async (style: TitleBarStyle) => {
+    if (!titleBar || titleBar.saved === style) return;
+    const before = titleBar;
+    setTitleBar({ ...titleBar, saved: style });
+    setTitleBarError(null);
+    const result = await commands.setTitleBarStyle(style).catch(() => null);
+    if (!alive.current) return;
+    if (result && result.status === "ok") {
+      setTitleBar(result.data);
+    } else {
+      setTitleBar(before);
+      setTitleBarError(result ? errorText(result.error) : "Could not save the title bar setting");
+    }
+  };
+
+  const restart = async () => {
+    setRestarting(true);
+    setTitleBarError(null);
+    const result = await commands.restartApp().catch(() => null);
+    if (!alive.current) return;
+    if (!result || result.status === "error") {
+      setRestarting(false);
+      setTitleBarError(result ? errorText(result.error) : "Could not restart Quay");
+    }
+  };
+
   const onPick = (hex: string) => {
     if (!picker) return;
     if (picker.kind === "accent") {
@@ -226,6 +261,46 @@ export function AppearanceSettings() {
             ))}
           </div>
         </div>
+        {titleBar?.supported ? (
+          <div className="opt">
+            <div className="txt">
+              <b>Title bar</b>
+              <span>Combined puts the window buttons in Quay's header. Some desktops may not show it correctly.</span>
+              {titleBarError ? (
+                <span className="tag warn" role="alert">
+                  {titleBarError}
+                </span>
+              ) : null}
+            </div>
+            <div className="ap-titlebar">
+              {titleBar.saved !== titleBar.active ? (
+                <button
+                  type="button"
+                  className="btn sm"
+                  title="Restart Quay to use the new title bar"
+                  disabled={restarting}
+                  aria-busy={restarting || undefined}
+                  onClick={() => void restart()}
+                >
+                  {restarting ? <Spinner /> : null}
+                  Restart now
+                </button>
+              ) : null}
+              <div className="seg" role="group" aria-label="Title bar">
+                {TITLE_BARS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={titleBar.saved === option.value}
+                    onClick={() => void chooseTitleBar(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
         {/* Tinting is part of the accent setting, so both share one row group. */}
         <div className="opt-group" role="group" aria-label="Accent colour">
           <div className="opt">

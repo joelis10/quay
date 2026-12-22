@@ -1,0 +1,17 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Quay",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "backgroundColor": "#e8ebee",
+        "dragDropEnabled": false,
+        "visible": false
+      }
+    ]
+  }
+}

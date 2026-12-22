@@ -202,6 +202,22 @@ function platformName(): "macos" | "linux" | "other" {
   return "other";
 }
 
+// Title bar style: saved for the next start; the running window keeps the
+// style it started with, as in the app.
+const mockTitleBar = {
+  saved: "system" as "system" | "combined",
+};
+
+function titleBarInfo() {
+  return {
+    supported: platformName() === "linux",
+    saved: mockTitleBar.saved,
+    active: "system" as const,
+    insetLeft: 0,
+    insetRight: 0,
+  };
+}
+
 function normaliseSite(site: string): string {
   try {
     const url = new URL(site.includes("://") ? site : `https://${site}`);
@@ -1219,6 +1235,19 @@ export function installMockBackend(): void {
       switch (cmd) {
         case "app_info":
           return { version: "0.1.0", platform: platformName() };
+        case "title_bar":
+          return titleBarInfo();
+        case "set_title_bar_style": {
+          const style = p.style;
+          if (style === "system" || style === "combined") mockTitleBar.saved = style;
+          const info = titleBarInfo();
+          void events.titleBar.emit(info).catch(() => {});
+          return info;
+        }
+        case "title_bar_click":
+        case "title_bar_scheme":
+        case "restart_app":
+          return null;
         case "tray_popover_ready": {
           void events.trayPopoverShown.emit({}).catch(() => {});
           return null;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { CommandError, SpaceSummary } from "../bindings";
+import type { CommandError, SpaceSummary, TitleBar } from "../bindings";
 
 const mocks = vi.hoisted(() => ({
   spaces: vi.fn(),
@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   setSpaceColour: vi.fn(),
   resetSpaceColour: vi.fn(),
   listenCache: vi.fn(),
+  titleBar: vi.fn(),
+  setTitleBarStyle: vi.fn(),
+  restartApp: vi.fn(),
+  listenTitleBar: vi.fn(),
   uiStore: new Map<string, unknown>(),
   spaceData: [] as SpaceSummary[],
 }));
@@ -20,9 +24,13 @@ vi.mock("../bindings", () => ({
     setUiState: mocks.setUiState,
     setSpaceColour: mocks.setSpaceColour,
     resetSpaceColour: mocks.resetSpaceColour,
+    titleBar: mocks.titleBar,
+    setTitleBarStyle: mocks.setTitleBarStyle,
+    restartApp: mocks.restartApp,
   },
   events: {
     cacheChanged: { listen: mocks.listenCache },
+    titleBar: { listen: mocks.listenTitleBar },
   },
 }));
 
@@ -52,8 +60,18 @@ function makeSpaces(): SpaceSummary[] {
   ];
 }
 
+function titleBarInfo(overrides: Partial<TitleBar> = {}): TitleBar {
+  return { supported: true, saved: "system", active: "system", insetLeft: 0, insetRight: 0, ...overrides };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.titleBar.mockResolvedValue({ status: "ok", data: titleBarInfo({ supported: false }) });
+  mocks.listenTitleBar.mockResolvedValue(() => {});
+  mocks.setTitleBarStyle.mockImplementation((style: TitleBar["saved"]) =>
+    Promise.resolve({ status: "ok", data: titleBarInfo({ saved: style }) }),
+  );
+  mocks.restartApp.mockResolvedValue({ status: "ok", data: null });
   resetUiStateStoreForTests();
   mocks.uiStore.clear();
   mocks.spaceData = makeSpaces();
@@ -260,6 +278,54 @@ describe("Appearance settings", () => {
       expect(row && within(row).queryByText("From logo")).not.toBeNull();
       expect(row && within(row).getByText("#E4572E")).toBeTruthy();
       expect(row && within(row).queryByRole("button", { name: "Reset" })).toBeNull();
+    });
+  });
+
+  describe("title bar", () => {
+    it("is hidden where the platform has no choice", async () => {
+      await renderAppearance();
+      await waitFor(() => expect(mocks.titleBar).toHaveBeenCalled());
+      expect(screen.queryByRole("group", { name: "Title bar" })).toBeNull();
+    });
+
+    it("defaults to System and saves Combined for the next start", async () => {
+      mocks.titleBar.mockResolvedValue({ status: "ok", data: titleBarInfo() });
+      await renderAppearance();
+      const group = await screen.findByRole("group", { name: "Title bar" });
+      expect(within(group).getByRole("button", { name: "System" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
+
+      fireEvent.click(within(group).getByRole("button", { name: "Combined" }));
+      await waitFor(() => expect(mocks.setTitleBarStyle).toHaveBeenCalledWith("combined"));
+      expect(within(group).getByRole("button", { name: "Combined" }).getAttribute("aria-pressed")).toBe("true");
+      const restart = await screen.findByRole("button", { name: "Restart now" });
+
+      fireEvent.click(restart);
+      await waitFor(() => expect(mocks.restartApp).toHaveBeenCalledTimes(1));
+    });
+
+    it("drops Restart now when the choice goes back to the running style", async () => {
+      mocks.titleBar.mockResolvedValue({ status: "ok", data: titleBarInfo({ saved: "combined" }) });
+      await renderAppearance();
+      await screen.findByRole("button", { name: "Restart now" });
+      const group = screen.getByRole("group", { name: "Title bar" });
+      fireEvent.click(within(group).getByRole("button", { name: "System" }));
+      await waitFor(() => expect(mocks.setTitleBarStyle).toHaveBeenCalledWith("system"));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull());
+    });
+
+    it("puts the old choice back and says so when saving fails", async () => {
+      mocks.titleBar.mockResolvedValue({ status: "ok", data: titleBarInfo() });
+      mocks.setTitleBarStyle.mockResolvedValue({
+        status: "error",
+        error: { kind: "storage", message: "disk full" },
+      });
+      await renderAppearance();
+      const group = await screen.findByRole("group", { name: "Title bar" });
+      fireEvent.click(within(group).getByRole("button", { name: "Combined" }));
+      await screen.findByRole("alert");
+      expect(within(group).getByRole("button", { name: "System" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
     });
   });
 });

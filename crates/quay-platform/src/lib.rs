@@ -21,6 +21,9 @@ pub mod notifications;
 pub mod secrets;
 pub mod session;
 pub mod text_input;
+pub mod titlebar;
+#[cfg(target_os = "linux")]
+pub mod titlebar_linux;
 pub mod tray_host;
 mod tz;
 pub mod window_spaces;
