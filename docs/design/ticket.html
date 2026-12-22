@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAL-482 · Quay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=14">
+<script src="app.js?v=14"></script>
+<style>
+  .tk { --c: #e4572e; }
+
+  .tk-head { flex: none; padding: 10px 24px 12px; display: grid; gap: 8px;
+    background: color-mix(in oklab, var(--c) 11%, var(--bg)); border-bottom: 1px solid color-mix(in oklab, var(--c) 30%, var(--line)); }
+  .tk-r1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .tk-r1 > :not(.tk-title):not(.spacer) { flex: none; }
+  .logo { width: 24px; height: 24px; border-radius: 6px; background: var(--c); color: #fff; font-weight: 700; font-size: 12.5px; display: grid; place-items: center; flex: none; }
+  .tk-space { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; color: color-mix(in oklab, var(--c) 55%, var(--text)); font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .tk-space:hover { text-decoration: underline; }
+  .tk-r1 .key { font-size: 13.5px; }
+  .tk-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tk-title .u { color: var(--danger); }
+  .tk-r2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fbtn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border-radius: var(--r); background: var(--surface); border: 1px solid color-mix(in oklab, var(--c) 22%, var(--line-strong)); font-size: 13px; cursor: pointer; }
+  .fbtn small { color: var(--text-3); font-size: 12.5px; flex: none; }
+  .fbtn { max-width: 300px; min-width: 0; white-space: nowrap; }
+  .fbtn .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .fbtn .ico, .fbtn .av { flex: none; }
+  .sla.breach { background: var(--danger-soft); color: var(--danger); }
+  .fbtn.st { background: var(--c); border-color: var(--c); color: #fff; font-weight: 700; }
+  .sla { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r); background: var(--warn-soft); color: var(--warn-ink); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .tk-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; padding: 18px 24px 48px; align-items: start; }
+
+  .flow { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 800px; }
+  .summary { order: 0; }
+  .composer { order: 1; }
+  .act-h { order: 2; }
+  .msgs { order: 3; display: flex; flex-direction: column; gap: 10px; }
+  .earlier { order: 4; }
+  .flow.oldest .summary { order: 0; }
+  .flow.oldest .act-h { order: 1; }
+  .flow.oldest .earlier { order: 2; }
+  .flow.oldest .msgs { order: 3; flex-direction: column-reverse; }
+  .flow.oldest .composer { order: 4; }
+
+  .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 16px 14px; }
+  .summary-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .summary-h h2 { margin: 0; font-size: 15px; }
+  .summary-h .muted { font-size: 13px; }
+  .summary-cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; }
+  .summary ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+  .who { font-size: 12.5px; font-weight: 700; padding: 1px 6px; border-radius: 3px; margin-right: 4px; white-space: nowrap; }
+  .who.us { background: var(--accent-soft); color: var(--accent-ink); }
+  .who.them { background: color-mix(in oklab, var(--c) 16%, var(--surface)); color: color-mix(in oklab, var(--c) 68%, var(--text)); }
+
+  .composer { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: 0 1px 2px rgba(16, 20, 24, .05); }
+  .composer-h { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .composer textarea { display: block; width: 100%; border: 0; background: none; padding: 12px 14px; min-height: 84px; resize: vertical; font-size: 14px; line-height: 1.5; }
+  .composer textarea:focus { outline: none; }
+  .composer.internal { border-color: color-mix(in oklab, var(--warn-ink) 40%, var(--line)); }
+  .composer.internal textarea { background: color-mix(in oklab, var(--warn-soft) 45%, var(--surface)); }
+  .composer-f { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+  .send-menu { right: 0; top: 34px; }
+  .tidy { border-top: 1px solid var(--line); background: var(--surface-2); padding: 10px 14px 12px; }
+  .tidy-h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .tidy-text { white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-width: 68ch; margin: 0; }
+  .tidy-actions { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+
+  .act-h { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .act-h h2 { margin: 0 4px 0 0; font-size: 15px; }
+
+  /* Cards */
+  .msg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .msg-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; font-size: 13.5px; border-bottom: 1px solid var(--line); }
+  .msg-h b { font-size: 14px; }
+  .msg-h time { margin-left: auto; font-size: 13px; color: var(--text-3); }
+  .msg-b { padding: 10px 14px 12px; }
+  .msg-b { overflow-wrap: anywhere; }
+  .msg-b p { margin: 0; max-width: 70ch; }
+  .msg-b p + p, .msg-b p + pre, .msg-b pre + p { margin-top: 8px; }
+  .msg-b pre { margin: 8px 0 0; padding: 8px 10px; max-width: 100%; overflow-x: auto; white-space: pre; overflow-wrap: normal; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: color-mix(in oklab, var(--text) 5%, var(--surface)); border: 1px solid var(--line); border-radius: var(--r); }
+  .msg-b blockquote { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--text-3); }
+  .msg-b.long { max-height: 230px; overflow: hidden; position: relative; }
+  .msg-b.long::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(transparent, var(--msg-bg, var(--surface))); pointer-events: none; }
+  .show-all { display: block; width: 100%; padding: 8px 14px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font-size: 13px; font-weight: 700; color: var(--accent-ink); cursor: pointer; }
+  .att { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .att a { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 26px; line-height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); font-size: 12.5px; text-decoration: none; color: var(--text-2); }
+  .msg-h b { min-width: 0; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .event span { min-width: 0; overflow-wrap: anywhere; }
+  .dl dd { overflow-wrap: anywhere; align-items: flex-start; }
+  .dl dd .av { margin-top: -1px; }
+  .found blockquote { overflow-wrap: anywhere; }
+  .msg.from-client { border-color: color-mix(in oklab, var(--c) 30%, var(--line)); }
+  .msg.from-client .msg-h { background: color-mix(in oklab, var(--c) 12%, var(--surface)); border-color: color-mix(in oklab, var(--c) 22%, var(--line)); }
+  .msg.from-client .msg-h .client { background: var(--surface); }
+  .msg.ours { background: color-mix(in oklab, var(--text) 5%, var(--surface)); border-color: color-mix(in oklab, var(--text) 18%, var(--line)); }
+  .msg.ours .msg-h { background: color-mix(in oklab, var(--text) 11%, var(--surface)); border-color: color-mix(in oklab, var(--text) 15%, var(--line)); }
+  .msg.ours .av { background: var(--surface); }
+  .event b { color: var(--text); font-weight: 700; }
+  .msg.internal { border-color: color-mix(in oklab, var(--warn-ink) 30%, var(--line)); background: color-mix(in oklab, var(--warn-soft) 40%, var(--surface)); }
+  .msg.internal .msg-h { background: var(--warn-soft); border-color: color-mix(in oklab, var(--warn-ink) 22%, var(--line)); }
+  .av.sm { width: 22px; height: 22px; font-size: 10.5px; }
+  .av.cl { background: var(--c); color: #fff; }
+  .event { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: var(--r); font-size: 13px; color: var(--text-2); background: color-mix(in oklab, var(--text) 7%, var(--bg)); }
+  .event time { color: var(--text-3); }
+  .event .av:not(.cl) { background: var(--surface); }
+  .event time { margin-left: auto; }
+  .earlier { align-self: center; }
+
+  /* Lines: closer to Jira */
+  .msgs.lines { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .msgs.lines > * { margin-top: -1px; border-top: 1px solid var(--line); }
+  .msgs.lines .msg { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; background: none; }
+  .msgs.lines .msg-h { background: none !important; border: 0; padding: 12px 16px 0; }
+  .msgs.lines .msg-b { padding: 4px 16px 14px 46px; }
+  .msgs.lines .msg.from-client .msg-h .client { background: color-mix(in oklab, var(--c) 15%, var(--surface)); }
+  .msgs.lines .msg.internal { background: color-mix(in oklab, var(--warn-soft) 35%, var(--surface)); }
+  .msgs.lines .msg.ours { background: color-mix(in oklab, var(--text) 5%, var(--surface)); }
+  .msgs [data-k][hidden] { display: none !important; }
+  .msgs.history { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .msgs.history > * { margin-top: -1px; border-top: 1px solid var(--line); }
+  .msgs.lines .event { border-radius: 0; background: color-mix(in oklab, var(--text) 9%, var(--surface)); }
+  .msgs.history .event, .msgs.lines.history .event { padding: 11px 16px; font-size: 13.5px; color: var(--text-2); border-radius: 0; background: none; }
+  .msgs.lines .event { padding: 10px 16px; }
+
+  .rail { position: sticky; top: 0; border-radius: 10px; padding: 4px 18px; border: 1px solid color-mix(in oklab, var(--c) 26%, var(--line));
+    background: color-mix(in oklab, var(--c) 6%, var(--surface)); }
+  .rail section { padding: 14px 0; border-top: 1px solid color-mix(in oklab, var(--c) 20%, var(--line)); }
+  .rail section:first-child { border-top: 0; }
+  .rail h2 { font-size: 14px; margin: 0 0 10px; }
+  .dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 13.5px; }
+  .dl dt { color: var(--text-3); }
+  .dl dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  /* Tempo: its own band in the rail, set apart by muted rules above and below. */
+  .rail section.tl { border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); margin: 4px -18px; padding: 14px 18px 16px; }
+  .rail section.tl + section { border-top: 0; }
+  .tl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .tl-head h2 { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+  .tl-head h2 .ico { width: 16px; height: 16px; color: var(--accent); }
+  .tl-total { margin-left: auto; font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .tl-total b { color: var(--text); font-weight: 700; }
+  .tl-card { display: grid; gap: 8px; padding: 10px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+  .tl-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tl-card .inp { height: 30px; font-size: 13px; background: var(--surface); }
+  .tl-dur { width: 84px; flex: none; font-family: var(--font-mono); }
+  .tl-quick { display: flex; gap: 4px; min-width: 0; }
+  .tl-quick button { height: 26px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font: inherit; font-size: 12.5px; color: var(--text-2); cursor: pointer; font-variant-numeric: tabular-nums; }
+  .tl-quick button:hover { background: var(--hover); }
+  .tl-quick button[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 40%, var(--line)); color: var(--accent-ink); font-weight: 700; }
+  .tl-day { flex: 1; min-width: 0; }
+  .tl-at { width: 92px; flex: none; font-family: var(--font-mono); }
+  .tl-until { font-size: 12.5px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tl-desc { width: 100%; }
+  .tl-log { width: 100%; justify-content: center; height: 32px; }
+  .tl-list { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12.5px; }
+  .tl-list li { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto; gap: 8px; padding: 5px 0; border-top: 1px solid color-mix(in oklab, var(--c) 14%, var(--line)); align-items: baseline; }
+  .tl-list li:first-child { border-top: 0; }
+  .tl-when { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .tl-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .tl-list b { font-variant-numeric: tabular-nums; }
+  .ctx-field { margin-top: 8px; }
+  .ctx-field .inp { width: 100%; background: var(--surface); }
+  .found { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .found li { display: grid; gap: 4px; }
+  .found .top { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .found blockquote { margin: 0; font-size: 13.5px; color: var(--text-2); }
+  .found mark { background: color-mix(in oklab, var(--c) 20%, var(--surface)); color: var(--text); border-radius: 2px; padding: 0 1px; }
+  .found .src { font-size: 12.5px; display: flex; gap: 12px; }
+  .found .src a { color: var(--accent-ink); font-weight: 700; text-decoration: none; }
+  .found .src a:hover { text-decoration: underline; }
+  .scanned { font-size: 12.5px; color: var(--text-3); margin: 12px 0 0; display: flex; gap: 10px; }
+  .lock { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 0 10px; }
+  .lock .ico { color: var(--warn-ink); }
+
+  .sent-preview { white-space: pre-wrap; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 0; }
+  .sent-preview mark { background: var(--accent-soft); color: var(--accent-ink); border-radius: 2px; padding: 0 2px; }
+
+  [hidden] { display: none !important; }
+  @media (max-width: 1150px) {
+    .tk-body { grid-template-columns: minmax(0, 1fr); }
+    .rail { position: static; }
+    .summary-cols { grid-template-columns: 1fr; gap: 12px; }
+  }
+  @media (max-width: 980px) {
+    .tk-head { padding: 10px 16px 12px; }
+    .tk-body { padding: 14px 16px 40px; }
+    .tk-space { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"></aside>
+
+  <main class="main tk">
+    <header class="tk-head">
+      <div class="tk-r1">
+        <span class="logo" aria-hidden="true">H</span>
+        <a class="tk-space" href="#">Halden Logistics</a>
+        <span class="key">HAL-482</span>
+        <h1 class="tk-title" id="title"><span class="u">URGENT:</span> Pallet scanner sync failing at Leeds depot</h1>
+        <span class="spacer"></span>
+        <span class="sla" id="sla" title="Time to resolution"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>3h 12m</span>
+        <button class="btn ghost icon sm" title="Open in Jira"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></svg></button>
+      </div>
+      <div class="tk-r2">
+        <button class="fbtn st" id="f-status"><span class="v">Waiting for support</span><svg class="ico" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg></button>
+        <button class="fbtn"><small>Priority</small><span class="v">High</span></button>
+        <button class="fbtn" id="f-assignee"><small>Assignee</small><span class="av me" style="width:18px;height:18px;font-size:10px">ME</span><span class="v">You</span></button>
+        <button class="fbtn" id="f-type"><small>Type</small><span class="v">Something’s broken</span></button>
+      </div>
+    </header>
+
+    <div class="content" style="padding:0">
+      <div class="tk-body">
+        <div class="flow" id="flow">
+
+          <section class="summary" id="summary" hidden aria-labelledby="sum-h">
+            <div class="summary-h">
+              <svg class="ico spk" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+              <h2 id="sum-h">Summary</h2>
+              <span class="muted">2 min ago</span>
+              <span class="spacer"></span>
+              <button class="btn ghost sm" id="sum-redo">Redo</button>
+              <button class="btn ghost icon sm" title="Close" id="sum-hide"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+            </div>
+            <div class="summary-cols">
+              <ul>
+                <li>Leeds scanners stopped syncing on Monday. Other depots are fine.</li>
+                <li>Firmware and network were ruled out on Tuesday.</li>
+                <li>Sync rejects every Leeds batch with <span class="mono">INVALID_DEPOT</span>.</li>
+              </ul>
+              <ul>
+                <li><span class="who us">Us</span>Confirm the fix and explain the cause</li>
+                <li><span class="who them">Halden</span>Restart the Leeds scanners</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="composer" id="composer" aria-label="Reply">
+            <div class="composer-h">
+              <div class="seg" id="kind"><button aria-pressed="true" data-k="reply">Reply</button><button aria-pressed="false" data-k="note">Internal note</button></div>
+            </div>
+            <textarea id="draft" aria-label="Message">hi mark, found it - the leeds depot code had a trailing space so sync rejected it. fixed in config + added trim on our side so wont happen again. can u restart scanners and confirm</textarea>
+
+            <div class="tidy" id="tidy" hidden>
+              <div class="tidy-h">
+                <svg class="ico spk" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+                <div class="seg" id="tone" aria-label="Tone">
+                  <button aria-pressed="true" data-t="me" title="Based on your last 3 replies">Like me</button><button aria-pressed="false" data-t="friendly">Friendly</button><button aria-pressed="false" data-t="formal">Formal</button><button aria-pressed="false" data-t="brief">Brief</button>
+                </div>
+                <span class="spacer"></span>
+                <button class="linkbtn" id="show-sent">What was sent</button>
+              </div>
+              <p class="tidy-text" id="tidy-text"></p>
+              <div class="tidy-actions">
+                <button class="btn primary sm" id="replace">Use this</button>
+                <button class="btn sm" id="dismiss">Keep mine</button>
+              </div>
+            </div>
+
+            <div class="composer-f">
+              <button class="btn sm" id="tidy-btn"><svg class="ico" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>Tidy up</button>
+              <button class="btn ghost sm">Attach</button>
+              <span class="spacer"></span>
+              <div class="split">
+                <button class="btn primary sm" id="send">Send</button>
+                <button class="btn primary sm" id="send-more" aria-haspopup="menu" aria-expanded="false" title="Send and…"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg></button>
+                <div class="menu send-menu" id="send-menu" role="menu"></div>
+              </div>
+            </div>
+          </section>
+
+          <div class="act-h">
+            <h2>Activity</h2>
+            <button class="btn ghost sm" id="sum-btn"><svg class="ico" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>Summarise</button>
+            <span class="spacer"></span>
+            <div class="seg" id="show" aria-label="Show"><button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="replies">Replies</button><button aria-pressed="false" data-f="internal">Internal</button><button aria-pressed="false" data-f="history">History</button></div>
+            <button class="btn ghost sm" id="order"><svg class="ico" viewBox="0 0 24 24"><path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5"/></svg><span>Newest</span></button>
+          </div>
+
+          <div class="msgs" id="msgs">
+            <article class="msg from-client" data-k="replies">
+              <div class="msg-h"><span class="av sm cl">MD</span><b>Mark Daley</b><span class="client">Halden Logistics</span><time>16:46</time></div>
+              <div class="msg-b"><p>Any news? Leeds are doing manual counts again tonight and I need to tell the shift manager by 17:30.</p></div>
+            </article>
+
+            <div class="event" data-k="history"><span class="av sm">JA</span><span>John assigned it to</span><b>you</b><time>Wed 11:20</time></div>
+            <div class="event" data-k="history"><span class="av sm">JA</span><span>John changed priority from Medium to</span><b>High</b><time>Wed 11:20</time></div>
+
+            <article class="msg ours" data-k="replies">
+              <div class="msg-h"><span class="av sm me">ME</span><b>You</b><time>Wed 09:40</time></div>
+              <div class="msg-b"><p>Thanks Mark, we’ve got a lead on this and are testing a fix now. I’ll update you this afternoon.</p></div>
+            </article>
+
+            <article class="msg internal" data-k="internal">
+              <div class="msg-h"><span class="av sm">PN</span><b>Priya Nair</b><span class="tag warn" style="background:var(--surface)">Internal</span><time>Wed 09:12</time></div>
+              <div class="msg-b"><p>Error is <span class="mono">INVALID_DEPOT</span>. Their Leeds depot code looks fine at a glance, might be whitespace. Brightwell had the same thing with store IDs.</p></div>
+            </article>
+
+            <div class="event" data-k="history"><span class="av sm">PN</span><span>Priya set the status to</span><span class="status" style="--sc:#d39012">Waiting for support</span><time>Wed 09:10</time></div>
+
+            <article class="msg ours" data-k="replies">
+              <div class="msg-h"><span class="av sm">JA</span><b>John Ahern</b><time>Tue 16:05</time></div>
+              <div class="msg-b"><p>Got the logs, thanks Mark. We’ll dig in first thing tomorrow.</p></div>
+            </article>
+
+            <article class="msg from-client" data-k="replies">
+              <div class="msg-h"><span class="av sm cl">MD</span><b>Mark Daley</b><span class="client">Halden Logistics</span><time>Tue 15:40</time></div>
+              <div class="msg-b"><p>Logs from scanners LDS-04 and LDS-11 attached. Both show the same error every time they try to push the morning batch.</p></div>
+            </article>
+
+            <div class="event" data-k="history"><span class="av sm">JA</span><span>John added the component</span><b>Scanner sync</b><time>Mon 09:15</time></div>
+            <div class="event" data-k="history"><span class="av sm cl">MD</span><span>Mark created the ticket</span><time>Mon 07:58</time></div>
+          </div>
+
+          <button class="btn ghost sm earlier">10 more</button>
+        </div>
+
+        <aside class="rail">
+          <section>
+            <h2>Details</h2>
+            <dl class="dl">
+              <dt>Reporter</dt><dd><span class="av sm cl">MD</span>Mark Daley</dd>
+              <dt>Organisation</dt><dd><span class="client">Halden Logistics</span></dd>
+              <dt>Approvers</dt><dd class="muted">None</dd>
+              <dt>Component</dt><dd>Scanner sync</dd>
+              <dt>Watchers</dt><dd>You, Priya, John</dd>
+              <dt>Created</dt><dd>Mon 15 Dec</dd>
+            </dl>
+          </section>
+
+          <section class="tl" aria-labelledby="tl-h">
+            <div class="tl-head">
+              <h2 id="tl-h"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Tempo</h2>
+              <span class="tl-total" title="Your time on this ticket"><b>2h 15m</b> logged</span>
+            </div>
+            <div class="tl-card">
+              <div class="tl-row">
+                <input class="inp tl-dur" value="1h 05m" aria-label="Time spent" spellcheck="false">
+                <div class="tl-quick" role="group" aria-label="Quick durations"><button type="button">15m</button><button type="button">30m</button><button type="button" aria-pressed="true">1h</button><button type="button">2h</button></div>
+              </div>
+              <div class="tl-row">
+                <select class="inp tl-day" aria-label="Day"><option>Today</option><option>Yesterday</option><option>Wed 16 Dec</option></select>
+                <input class="inp tl-at" type="time" value="15:05" aria-label="Start time">
+                <span class="tl-until">until 16:10</span>
+              </div>
+              <input class="inp tl-desc" placeholder="Description" aria-label="Description">
+              <button class="btn primary sm tl-log"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Log 1h 05m</button>
+            </div>
+            <ol class="tl-list" aria-label="Your recent time on this ticket">
+              <li><span class="tl-when">Today 13:15</span><span class="tl-what">Webhook retry backoff</span><b>55m</b></li>
+              <li><span class="tl-when">Wed 09:40</span><span class="tl-what">Reproduced on LDS-04</span><b>1h 20m</b></li>
+            </ol>
+          </section>
+
+          <section id="ai-lock" hidden>
+            <p class="lock"><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span id="lock-text">AI is off. The title mentions “password”.</span></p>
+            <button class="btn sm" id="unlock">Turn on for this ticket</button>
+          </section>
+
+          <section>
+            <h2>Similar tickets</h2>
+            <div id="seen-before">
+              <div class="split plain">
+                <button class="btn sm" id="seen-btn"><svg class="ico" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>Find similar</button>
+                <button class="btn sm" id="seen-more" aria-expanded="false" title="Add context"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg></button>
+              </div>
+              <div class="ctx-field" id="ctx" hidden>
+                <input class="inp" id="ctx-in" placeholder="Where I suggested a restart" aria-label="Context">
+              </div>
+            </div>
+            <div id="seen-after" hidden>
+              <ol class="found">
+                <li>
+                  <div class="top"><span class="key" style="--c:#e4572e">HAL-317</span><span class="tag ok">Strong match</span></div>
+                  <blockquote>Priya, 3 Mar: “Sync rejects the batch when <mark>depot_code has a trailing space</mark>. Trimmed it in config, see runbook step 4.”</blockquote>
+                  <div class="src"><a href="#">Comment</a><a href="#">Ticket</a></div>
+                </li>
+                <li>
+                  <div class="top"><span class="key" style="--c:#2e7dbd">BRT-988</span><span class="tag">Related</span></div>
+                  <blockquote>You, 12 Jun: “Same <mark>whitespace problem on store IDs</mark>. The importer strips them now.”</blockquote>
+                  <div class="src"><a href="#">Comment</a><a href="#">Ticket</a></div>
+                </li>
+              </ol>
+              <p class="scanned"><span>41 tickets, 212 comments</span><button class="linkbtn" id="seen-redo">Again</button></p>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog id="sent-dlg">
+  <div class="dlg-h"><h2>Sent to AI</h2></div>
+  <div class="dlg-b">
+<pre class="sent-preview">Rewrite this support reply in the style of the examples.
+
+Examples:
+1. "Thanks <mark>[Person 2]</mark>, that's sorted now. The export was timing out on big orders so we've split it into batches. Shout if it happens again."
+2. "Hi <mark>[Person 3]</mark>, found it. The footer template had a fixed height so long totals ran into it. Fixed and deployed."
+3. "Morning <mark>[Person 4]</mark>, can you send a screenshot of the error? Then we can dig in."
+
+Their last message:
+"Any news? Leeds are doing manual counts again tonight and I need to tell the shift manager by 17:30."
+
+Draft:
+"hi <mark>[Person 1]</mark>, found it - the leeds depot code had a trailing space so sync rejected it. fixed in config + added trim on our side so wont happen again. can u restart scanners and confirm"</pre>
+  </div>
+  <div class="dlg-f"><p></p><button class="btn" onclick="this.closest('dialog').close()">Close</button></div>
+</dialog>
+
+<script>
+renderSidebar("sp-hal");
+if (WORST) {
+  document.querySelector(".tk-space").textContent = "Halden Logistics Group International (UK & Ireland) Limited";
+  document.getElementById("title").innerHTML = '<span class="u">URGENT URGENT:</span> Pallet scanners at Leeds, Wakefield, Doncaster and Hull depots fail to sync after the v3.14.159 firmware upgrade, error INVALID_DEPOT_CODE_LEEDS_0042, manual counts needed every night until fixed';
+  document.querySelector(".tk-r1 .key").textContent = "HAL-99871";
+  document.querySelector("#f-status .v").textContent = "Waiting for third-party vendor response";
+  document.querySelector("#f-assignee .v").textContent = "Maximiliana Featherstonehaugh-Worthington";
+  document.querySelector("#f-type .v").textContent = "Something’s broken in production and customers can’t work";
+  const sla = document.getElementById("sla");
+  sla.classList.add("breach");
+  sla.lastChild.textContent = "Breached 2d 4h";
+  const msgs = document.getElementById("msgs");
+  msgs.insertAdjacentHTML("afterbegin", `
+    <article class="msg from-client" data-k="replies">
+      <div class="msg-h"><span class="av sm cl">MF</span><b>Maximiliana Featherstonehaugh-Worthington</b><span class="client">Halden Logistics Group International (UK &amp; Ireland) Limited</span><time>16:58</time></div>
+      <div class="msg-b long">
+        <p>Hi team, sorry for the long one. We tried everything from the runbook at https://halden-logistics.atlassian.net/wiki/spaces/SUPPORT/pages/2147483647/Scanner+sync+INVALID_DEPOT+trailing+whitespace+in+depot_code and it's still failing. Here's the full output from LDS-04:</p>
+        <pre>2026-12-17T16:41:07.118Z ERROR com.halden.scanner.sync.SyncWorker - Batch 000000000042 rejected
+com.halden.scanner.sync.DepotValidationException: INVALID_DEPOT_CODE_LEEDS_0042_AFTER_FIRMWARE_UPGRADE_v3.14.159 (depot_code="LDS ", expected=/^[A-Z]{3}$/)
+    at com.halden.scanner.sync.DepotValidator.validate(DepotValidator.java:88)
+    at com.halden.scanner.sync.SyncWorker.push(SyncWorker.java:214)
+    at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)</pre>
+        <p>The night shift manager also asked whether this affects the Wakefield, Doncaster and Hull depots, because they're getting the same firmware on Friday. If it does, we need to stop that rollout today. Could you also confirm whether yesterday's counts need to be re-entered by hand, and if so, which scanners?</p>
+        <blockquote>On Tue 16 Dec, John Ahern wrote: Got the logs, thanks Mark. We'll dig in first thing tomorrow.</blockquote>
+        <div class="att"><a href="#">LDS-04_full_sync_log_2026-12-17_morning_and_afternoon_batches_combined.txt</a><a href="#">screenshot-1.png</a><a href="#">screenshot-2.png</a><a href="#">+ 38 more</a></div>
+      </div>
+      <button class="show-all">Show all</button>
+    </article>
+    <div class="event" data-k="history"><span class="av sm">AK</span><span>Aisha changed the request type from Question about my invoice to</span><b>Something’s broken in production and customers can’t work</b><time>16:50</time></div>
+    <article class="msg internal" data-k="internal">
+      <div class="msg-h"><span class="av sm">PN</span><b>Priya Nair</b><span class="tag warn" style="background:var(--surface)">Internal</span><time>16:49</time></div>
+      <div class="msg-b"><p>SELECT * FROM depots WHERE code LIKE '% ' OR code LIKE ' %'; returned LDS_LEEDS_DEPOT_0042_PRIMARY_SCANNER_GROUP_A_B_C_D_E_F_G_H_I_J_K</p></div>
+    </article>`);
+  document.querySelectorAll(".msg-b.long").forEach((b) => { const bg = getComputedStyle(b.closest(".msg")).backgroundColor; b.style.setProperty("--msg-bg", bg); });
+  msgs.addEventListener("click", (e) => { const b = e.target.closest(".show-all"); if (!b) return; b.previousElementSibling.classList.remove("long"); b.remove(); });
+  document.querySelector(".earlier").textContent = "214 more";
+  const dd = document.querySelectorAll(".dl dd");
+  dd[0].innerHTML = '<span class="av sm cl">MF</span>Maximiliana Featherstonehaugh-Worthington';
+  dd[1].innerHTML = '<span class="client">Halden Logistics Group International (UK &amp; Ireland) Limited</span>';
+  dd[2].textContent = "John Ahern, Priya Nair, Sam O’Neill, Aisha Khan";
+  dd[3].textContent = "Scanner sync, Firmware rollout, Depot configuration, Night shift tooling";
+  dd[4].textContent = "You, Priya, John, Sam, Aisha +14";
+}
+
+const TONES = {
+  me: `Hi Mark,
+
+Found it. The Leeds depot code had a trailing space, so sync was rejecting every batch from that site. I've fixed the config and we trim depot codes now, so it won't come back.
+
+Can you restart the Leeds scanners and let me know once they've synced? Should save you tonight's count.
+
+Cheers`,
+  friendly: `Hi Mark,
+
+Good news, we've found it. The Leeds depot code had a trailing space, and the sync service rejected every batch because of it. The config is fixed, and we now trim depot codes automatically.
+
+Could you restart the Leeds scanners and let us know when they've synced?
+
+Thanks,`,
+  formal: `Hello Mark,
+
+We have found the cause. The Leeds depot code contained a trailing space, which caused the sync service to reject each batch from that site. We have corrected the configuration and now remove extra spaces from depot codes.
+
+Please restart the Leeds scanners and confirm once they have synced.
+
+Kind regards,`,
+  brief: `Hi Mark, fixed. A trailing space in the Leeds depot code was making sync reject every batch. Please restart the Leeds scanners and confirm they sync.`,
+};
+
+const $ = (s) => document.querySelector(s);
+const draft = $("#draft"), tidy = $("#tidy"), tidyText = $("#tidy-text");
+tidyText.textContent = TONES.me;
+
+document.querySelectorAll(".seg").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b || seg.closest(".mock")) return;
+  seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  if (b.dataset.t) tidyText.textContent = TONES[b.dataset.t];
+  if (b.dataset.k) {
+    $("#composer").classList.toggle("internal", b.dataset.k === "note");
+    $("#send").textContent = b.dataset.k === "note" ? "Add note" : "Send";
+  }
+}));
+
+// AI on request
+$("#sum-btn").addEventListener("click", (e) => busy(e.currentTarget, 1400, () => { $("#summary").hidden = false; $("#sum-btn").hidden = true; }));
+$("#sum-redo").addEventListener("click", (e) => busy(e.currentTarget, 1200));
+$("#sum-hide").addEventListener("click", () => { $("#summary").hidden = true; $("#sum-btn").hidden = false; });
+$("#tidy-btn").addEventListener("click", (e) => busy(e.currentTarget, 1100, () => { tidy.hidden = false; }));
+$("#seen-btn").addEventListener("click", (e) => busy(e.currentTarget, 1500, () => { $("#seen-before").hidden = true; $("#seen-after").hidden = false; }));
+$("#seen-more").addEventListener("click", (e) => {
+  const open = $("#ctx").hidden;
+  $("#ctx").hidden = !open;
+  e.currentTarget.setAttribute("aria-expanded", open);
+  if (open) $("#ctx-in").focus();
+});
+$("#ctx-in").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#seen-btn").click(); });
+$("#seen-redo").addEventListener("click", () => { $("#seen-after").hidden = true; $("#seen-before").hidden = false; });
+$("#replace").addEventListener("click", () => { const old = draft.value; draft.value = tidyText.textContent; tidy.hidden = true; toast("Draft replaced", () => { draft.value = old; }); });
+$("#dismiss").addEventListener("click", () => { tidy.hidden = true; });
+$("#show-sent").addEventListener("click", () => $("#sent-dlg").showModal());
+
+// Activity filter
+const MORE = { all: "10 more", replies: "6 more", internal: "2 more", history: "4 more" };
+function applyFilter(f) {
+  $("#show").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.f === f ? "true" : "false"));
+  document.querySelectorAll("#msgs [data-k]").forEach((el) => { el.hidden = !(f === "all" || el.dataset.k === f); });
+  $("#msgs").classList.toggle("history", f === "history");
+  $(".earlier").textContent = MORE[f];
+  localStorage.setItem("quay-activity", f);
+}
+$("#show").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) applyFilter(b.dataset.f); });
+applyFilter(localStorage.getItem("quay-activity") || "all");
+
+function applyOrder(oldest) {
+  $("#flow").classList.toggle("oldest", oldest);
+  $("#order span").textContent = oldest ? "Oldest" : "Newest";
+  localStorage.setItem("quay-order", oldest ? "oldest" : "newest");
+}
+$("#order").addEventListener("click", () => applyOrder(!$("#flow").classList.contains("oldest")));
+applyOrder(localStorage.getItem("quay-order") === "oldest");
+
+// Send menu
+const menu = $("#send-menu"), more = $("#send-more");
+function renderMenu() {
+  menu.innerHTML = `<div class="mh">Send and</div>
+    ${PRESETS.filter((p) => p.where.includes("send")).map((p) => `<button role="menuitem" data-p="${p.id}">${esc(p.name.replace(/^Send and /, ""))}<small>${esc(describePreset(p))}</small></button>`).join("")}
+    <hr><button role="menuitem" class="add" data-new>New preset</button>
+    <button role="menuitem" data-manage>Edit presets</button>`;
+}
+renderMenu();
+more.addEventListener("click", (e) => { e.stopPropagation(); const on = menu.classList.toggle("on"); more.setAttribute("aria-expanded", on); });
+document.addEventListener("click", (e) => { if (!menu.contains(e.target)) { menu.classList.remove("on"); more.setAttribute("aria-expanded", "false"); } });
+menu.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  menu.classList.remove("on");
+  if ("new" in b.dataset) return openPresetModal(null, (name) => { PRESETS.push({ id: "p" + Date.now(), name, changes: [["Status", "Waiting for customer"]], where: ["send"] }); renderMenu(); });
+  if ("manage" in b.dataset) return (location.href = "settings.html#actions");
+  const p = PRESETS.find((x) => x.id === b.dataset.p);
+  toast(`Sent. ${esc(describePreset(p))}`, () => {});
+});
+$("#send").addEventListener("click", () => toast("Sent", () => {}));
+
+// Sensitive tickets: the rail explains, AI buttons go quiet, the user can override
+const AI_BTNS = ["#sum-btn", "#tidy-btn", "#seen-btn", "#seen-more"];
+function lockAI(locked) {
+  AI_BTNS.forEach((id) => { $(id).disabled = locked; $(id).title = locked ? "AI is off for this ticket" : ""; });
+  $("#lock-text").textContent = locked ? "AI is off. The title mentions “password”." : "AI is on for this ticket.";
+  $("#unlock").textContent = locked ? "Turn on for this ticket" : "Turn off";
+}
+let locked = false;
+$("#unlock").addEventListener("click", () => { locked = !locked; lockAI(locked); });
+
+const TITLE_NORMAL = $("#title").innerHTML;
+const ICON = { "sum-btn": SPARK, "tidy-btn": SPARK, "seen-btn": SPARK };
+function resetBusy() {
+  document.querySelectorAll(".spin").forEach((sp) => { const b = sp.closest("button"); sp.outerHTML = ICON[b && b.id] || SPARK; if (b) b.removeAttribute("aria-busy"); });
+}
+mockSwitch("AI:", [["before", "Before"], ["running", "Running"], ["after", "After"], ["sensitive", "Sensitive"]], (s) => {
+  resetBusy();
+  const sens = s === "sensitive";
+  $("#title").innerHTML = sens ? "Password reset emails not arriving for depot managers" : TITLE_NORMAL;
+  $("#ai-lock").hidden = !sens;
+  locked = sens;
+  lockAI(sens);
+  $("#summary").hidden = s !== "after";
+  $("#sum-btn").hidden = s === "after";
+  tidy.hidden = s !== "after";
+  $("#seen-before").hidden = s === "after";
+  $("#seen-after").hidden = s !== "after";
+  if (s === "running") { busy($("#sum-btn"), 60000); busy($("#tidy-btn"), 60000); busy($("#seen-btn"), 60000); }
+});
+contentSwitch();
+mockSwitch("Messages:", [["cards", "Cards"], ["lines", "Lines"]], (s) => { $("#msgs").classList.toggle("lines", s === "lines"); }, "msgs");
+</script>
+</body>
+</html>

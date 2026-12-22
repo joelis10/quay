@@ -1,0 +1,102 @@
+name: Build
+
+# Builds a Linux .deb and an Apple silicon macOS app on every push. Each run
+# keeps its files as artifacts; pushes to main also refresh the "nightly"
+# pre-release so the latest build is one click away.
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (.deb)
+    # 22.04 keeps the glibc floor low so the .deb installs on more distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bundle
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npx tauri build --bundles deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quay-linux-deb
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: macOS (Apple silicon)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bundle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build
+        # Ad-hoc signature only: Apple silicon needs one to run. There is no
+        # Developer ID, so macOS asks before the first launch.
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quay-macos-arm64
+          path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  nightly:
+    name: Nightly pre-release
+    if: github.ref == 'refs/heads/main'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f nightly
+          git push -f origin nightly
+          notes="Latest build of main ($(git rev-parse --short HEAD)). Not signed: on macOS, open it once, then choose Open Anyway in System Settings › Privacy & Security."
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release edit nightly --prerelease --title "Nightly" --notes "$notes"
+            for asset in $(gh release view nightly --json assets --jq '.assets[].name'); do
+              gh release delete-asset nightly "$asset" --yes
+            done
+          else
+            gh release create nightly --prerelease --title "Nightly" --notes "$notes"
+          fi
+          gh release upload nightly out/* --clobber

@@ -1,0 +1,674 @@
+/* Ticket page: two-row tinted header, activity flow, cards/lines, rail and ADF content. */
+
+.tk-content { padding: 0; --c: #6b7480; }
+
+.tk-head {
+  --tk-row-pad: 24px;
+  --tk-gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--tk-row-pad) 0 var(--tk-gap);
+  display: grid;
+  gap: 0;
+}
+.tk-r1 { display: flex; align-items: center; gap: 10px; min-width: 0; height: 52px; }
+.tk-r1 > :not(.tk-title):not(.spacer) { flex: none; }
+.tk-r1 .spacer { flex: 1 1 0; min-width: 0; }
+
+.logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--c);
+  color: var(--c-on, var(--on-accent));
+  font-weight: 700;
+  font-size: 12.5px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.tk-space {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  color: var(--c-ink, color-mix(in oklab, var(--c) 55%, var(--text)));
+  font-weight: 700;
+  white-space: nowrap;
+}
+[data-theme="dark"] .tk-space { color: var(--c-ink-dark, var(--c-ink, color-mix(in oklab, var(--c) 55%, var(--text)))); }
+.tk-r1 .key { font-size: 13.5px; }
+.tk-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.tk-err {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  line-height: 22px;
+  vertical-align: middle;
+}
+
+/* 28px buttons plus 10px padding: border-box, so the padding counts. Reserved
+   while the ticket loads so the header never grows when the buttons arrive. */
+.tk-r2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 38px; padding-bottom: 10px; }
+/* Row 2 starts under the traffic lights on macOS; row 1 starts after the global nav buttons. */
+.platform-macos .tk-r2 { margin-left: calc(var(--lights-x) - var(--head-inset) - var(--head-nav) - var(--tk-gap)); }
+.fbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r);
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--c) 22%, var(--line-strong));
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  max-width: 300px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.fbtn.ro { cursor: default; }
+.fbtn small { color: var(--text-3); font-size: 12.5px; flex: none; }
+.fbtn .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fbtn .ico, .fbtn .av { flex: none; }
+.fbtn.st {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.tk-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  padding: 18px 24px 48px;
+  align-items: start;
+}
+.tk-body-empty { min-height: 420px; }
+
+.flow { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 800px; }
+.tk-desc {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 14px 18px 18px;
+  min-width: 0;
+}
+.tk-desc.empty { padding: 10px 18px 12px; }
+.tk-desc-h {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+.tk-desc.empty .tk-desc-h { margin-bottom: 2px; }
+.tk-desc-b { font-size: 15px; line-height: 1.55; min-width: 0; }
+.tk-desc-empty { margin: 0; font-size: 13.5px; }
+.act-h { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+
+.tk-time {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.tk-time:hover { color: var(--text-2); }
+.tk-time:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.act-h h2 { margin: 0 4px 0 0; font-size: 15px; }
+.act-h .order-btn .ico { width: 14px; height: 14px; }
+
+.msgs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.msg {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  min-width: 0;
+}
+.msg-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--line);
+}
+.msg-h b {
+  font-size: 14px;
+  min-width: 0;
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-h .tk-time {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.msg-b { padding: 10px 14px 12px; overflow-wrap: anywhere; min-width: 0; }
+
+.msg.from-client { border-color: color-mix(in oklab, var(--c) 30%, var(--line)); }
+.msg.from-client .msg-h {
+  background: color-mix(in oklab, var(--c) 12%, var(--surface));
+  border-color: color-mix(in oklab, var(--c) 22%, var(--line));
+}
+.msg.from-client .msg-h .client { background: var(--surface); }
+
+.msg.ours {
+  background: color-mix(in oklab, var(--text) 5%, var(--surface));
+  border-color: color-mix(in oklab, var(--text) 18%, var(--line));
+}
+.msg.ours .msg-h {
+  background: color-mix(in oklab, var(--text) 11%, var(--surface));
+  border-color: color-mix(in oklab, var(--text) 15%, var(--line));
+}
+.msg.ours .av { background: var(--surface); }
+
+.msg.internal {
+  border-color: color-mix(in oklab, var(--warn-ink) 30%, var(--line));
+  background: color-mix(in oklab, var(--warn-soft) 40%, var(--surface));
+}
+.msg.internal .msg-h {
+  background: var(--warn-soft);
+  border-color: color-mix(in oklab, var(--warn-ink) 22%, var(--line));
+}
+.msg.internal .msg-h .tag.warn { background: var(--surface); }
+
+.av.sm { width: 22px; height: 22px; font-size: 10.5px; }
+.av.cl { background: var(--c); color: var(--on-accent); }
+
+.event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: var(--r);
+  font-size: 13px;
+  color: var(--text-2);
+  background: color-mix(in oklab, var(--text) 7%, var(--bg));
+  min-width: 0;
+}
+.event .event-text { min-width: 0; overflow-wrap: anywhere; }
+.event b { color: var(--text); font-weight: 700; }
+.event .tk-time { margin-left: auto; color: var(--text-3); white-space: nowrap; }
+.event .av:not(.cl) { background: var(--surface); }
+.event .status {
+  background: color-mix(in oklab, var(--sc, var(--text-3)) 15%, var(--surface));
+  border-radius: var(--r-sm);
+  padding: 0 6px;
+  line-height: 20px;
+}
+
+/* Lines: closer to Jira */
+.msgs.lines {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.msgs.lines > * { margin-top: -1px; border-top: 1px solid var(--line); }
+.msgs.lines .msg {
+  border-radius: 0;
+  border-color: var(--line);
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: var(--surface);
+}
+.msgs.lines .msg.from-client {
+  background: color-mix(in oklab, var(--c) 5%, var(--surface));
+}
+.msgs.lines .msg.internal {
+  background: color-mix(in oklab, var(--warn-soft) 40%, var(--surface));
+}
+.msgs.lines .msg.ours { background: var(--surface); }
+.msgs.lines .msg-h {
+  background: none !important;
+  border: 0;
+  padding: 14px 16px 0;
+}
+.msgs.lines .msg-b { padding: 6px 16px 16px 46px; }
+.msgs.lines .msg.from-client .msg-h .client {
+  background: color-mix(in oklab, var(--c) 15%, var(--surface));
+}
+.msgs.lines .msg.internal .msg-h .tag.warn { background: var(--surface); }
+.msgs.lines .event {
+  border-radius: 0;
+  padding: 10px 16px;
+}
+
+/* History: a plain list, no strips */
+.msgs.history {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.msgs.history > * { margin-top: -1px; border-top: 1px solid var(--line); }
+.msgs.history .event,
+.msgs.lines.history .event {
+  padding: 11px 16px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  border-radius: 0;
+  background: none;
+}
+
+/* Right rail */
+.rail {
+  position: sticky;
+  top: 18px;
+  max-height: calc(100vh - 127px);
+  overflow: auto;
+  border-radius: 10px;
+  padding: 4px 18px;
+  border: 1px solid color-mix(in oklab, var(--c) 26%, var(--line));
+  background: color-mix(in oklab, var(--c) 6%, var(--surface));
+  min-width: 0;
+}
+.rail section { padding: 14px 0; border-top: 1px solid color-mix(in oklab, var(--c) 20%, var(--line)); }
+.rail section:first-child { border-top: 0; }
+.rail h2 { font-size: 14px; margin: 0 0 10px; }
+.dl, .mf-dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 13.5px; }
+.dl dt, .mf-dl dt { color: var(--text-3); }
+.dl dd, .mf-dl dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dl dd .av, .mf-dl dd .av { flex: none; }
+
+/* ADF content */
+.adf { min-width: 0; overflow-wrap: anywhere; }
+.adf > * + * { margin-top: 8px; }
+.adf p { margin: 0; max-width: 70ch; }
+.adf .adf-h { font-weight: 700; }
+.adf-emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; line-height: 1; }
+.adf-emoji.named { font-family: var(--font-mono); font-size: .85em; color: var(--text-3); }
+.adf-h1 { font-size: 1.15em; }
+.adf-h2 { font-size: 1.1em; }
+.adf-h3 { font-size: 1.04em; }
+.adf-h4, .adf-h5, .adf-h6 { font-size: 1em; }
+.adf-list { margin: 0; padding-left: 20px; max-width: 70ch; }
+.adf-list li + li { margin-top: 3px; }
+.adf-list li > p { max-width: none; }
+.adf-quote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-3);
+}
+.adf-quote p { max-width: 70ch; }
+.adf-scroll { max-width: 100%; overflow-x: auto; }
+pre.adf-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: color-mix(in oklab, var(--text) 5%, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+pre.adf-code code { font-family: inherit; white-space: inherit; }
+pre.adf-code .tok-comment { color: var(--code-comment); font-style: italic; }
+pre.adf-code .tok-keyword { color: var(--code-keyword); }
+pre.adf-code .tok-string { color: var(--code-string); }
+pre.adf-code .tok-number { color: var(--code-number); }
+pre.adf-code .tok-function { color: var(--code-function); }
+pre.adf-code .tok-tag { color: var(--code-tag); }
+pre.adf-code .tok-attr { color: var(--code-attr); }
+pre.adf-code .tok-punctuation { color: var(--code-punctuation); }
+pre.adf-code .tok-operator { color: var(--code-operator); }
+.adf-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.93em;
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--text) 7%, var(--surface));
+}
+.adf-rule { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.adf-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  padding: 8px 12px;
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+}
+.adf-panel-type {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.adf-table-wrap { margin-top: 8px; }
+.adf-table { border-collapse: collapse; font-size: 13px; }
+.adf-table th, .adf-table td {
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.adf-table th { background: var(--surface-2); font-weight: 700; }
+.adf-table p { max-width: none; white-space: normal; }
+/* Inside tables, words keep their width so columns don't collapse to one
+   letter; the wrapper scrolls instead. Very long words still break. */
+.adf-table th, .adf-table td, .adf-table a { overflow-wrap: break-word; min-width: 6ch; max-width: 40ch; }
+.adf-mention {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--r-sm);
+  padding: 0 3px;
+  font-weight: 600;
+}
+.adf-status { vertical-align: middle; }
+.adf-blockcard { display: block; min-width: 0; }
+.adf-ticket {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 0 5px 0 3px;
+  vertical-align: middle;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.adf-ticket:hover { background: var(--hover); }
+/* Outlined in the destination Space's colour. */
+.adf-ticket.known { border-color: color-mix(in oklab, var(--c) 60%, var(--line)); }
+.adf-ticket.known:hover { background: color-mix(in oklab, var(--c) 12%, var(--surface)); }
+.adf-ticket .ico { width: 12px; height: 12px; flex: none; color: var(--text-3); }
+.adf-ticket:hover .ico { color: var(--text-2); }
+.adf-ticket:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.adf-ticket-tile {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--c);
+  color: var(--c-on, var(--on-accent));
+  box-shadow: inset 0 0 0 1px var(--c-edge, transparent);
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+[data-theme="dark"] .adf-ticket-tile { box-shadow: inset 0 0 0 1px var(--c-edge-dark, transparent); }
+.adf-ticket-tile.neutral {
+  background: var(--surface-2);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.adf-ticket-key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.adf-media { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; min-width: 0; }
+.adf-media-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; min-width: 0; width: 100%; }
+.adf-img-trigger {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+.adf-img-trigger:disabled { cursor: default; }
+.adf-img-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r); }
+.adf-img-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.adf-img-frame.loading:not(.has-ratio):not(.thumb) { min-height: 140px; }
+.adf-img-frame .adf-img-placeholder {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.adf-img { display: block; width: 100%; height: auto; max-width: 100%; }
+.adf-img-frame.has-ratio .adf-img { height: 100%; object-fit: contain; }
+.adf-img-frame.thumb .adf-img { height: 100%; object-fit: cover; }
+.adf-img-frame.loading .adf-img { opacity: 0; }
+.adf-img-frame.ready .adf-img { animation: adf-img-in 180ms ease-out; }
+@keyframes adf-img-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .adf-img-frame.ready .adf-img { animation: none; }
+}
+.adf-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px;
+  background: rgba(8, 10, 12, .86);
+  animation: adf-lightbox-in .14s ease-out;
+}
+@keyframes adf-lightbox-in { from { opacity: 0; } }
+.adf-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.adf-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .3);
+  border-radius: var(--r);
+  background: rgba(20, 23, 27, .78);
+  color: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adf-lightbox-close:hover { background: rgba(20, 23, 27, .94); }
+.adf-lightbox-close:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.adf-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-align: left;
+}
+button.adf-attachment { cursor: pointer; }
+button.adf-attachment:hover { background: var(--hover); border-color: var(--line-strong); }
+button.adf-attachment:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.adf-file-icon { flex: none; color: var(--text-3); }
+.adf-attachment-label { font-weight: 700; flex: none; }
+.adf-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.adf-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.adf-file-size { flex: none; color: var(--text-3); font-family: var(--font-mono); font-size: 11px; }
+.adf-file-note { flex: none; color: var(--text-3); font-size: 11.5px; }
+.adf-expand {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 4px 10px;
+  background: var(--surface-2);
+  max-width: 100%;
+}
+.adf-expand summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.adf-expand[open] > :not(summary) { margin-top: 6px; }
+.adf a { color: var(--accent-ink); font-weight: 600; overflow-wrap: anywhere; }
+.adf-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+.adf-truncated { color: var(--text-3); font-size: 12.5px; margin: 6px 0 0; }
+
+@media (max-width: 1150px) {
+  .tk-body { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; overflow: visible; }
+}
+@media (max-width: 980px) {
+  .tk-head { --tk-row-pad: 16px; padding: 0 var(--tk-row-pad) 0 var(--tk-gap); }
+  .tk-body { padding: 14px 16px 40px; }
+  .tk-space { display: none; }
+}
+
+/* ---------- Loading outlines (ticket not cached yet) ---------- */
+/* Muted outlines where the page's parts will be. A soft pulse runs top to
+   bottom (`--i`), leaning towards the Space colour at its peak. */
+.tk-o {
+  display: inline-block;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  animation: tk-o-pulse 1.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.tk-o.pill { border-radius: var(--r); }
+.tk-o.round { border-radius: 50%; }
+.tk-o.box {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  border-radius: var(--r-lg);
+}
+@keyframes tk-o-pulse {
+  0%, 100% { border-color: var(--line); }
+  50% { border-color: color-mix(in oklab, var(--c, var(--accent)) 40%, var(--line-strong)); }
+}
+.tk-skel.still .tk-o { animation: none; }
+
+.tk-r1 > .tk-skel.tk-title-skel { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+.tk-fields-skel { display: flex; align-items: center; gap: 6px; }
+.tk-desc-skel { padding: 14px 18px 18px; }
+.tk-desc-skel > :first-child { margin-bottom: 2px; }
+.tk-composer-skel { height: 132px; }
+.tk-act-skel { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tk-act-skel .spacer { flex: 1; }
+.tk-msg-skel { gap: 0; }
+.tk-msg-skel-h { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.tk-msg-skel-h .spacer { flex: 1; }
+.tk-msg-skel-b { display: grid; gap: 9px; padding: 12px 14px 14px; }
+.tk-rail-skel section { display: grid; gap: 12px; }
+.tk-dl-skel { display: grid; gap: 11px; }
+.tk-dl-skel-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: center; }
+.tk-tempo-skel { height: 88px; }
+/* The real page fades in when it replaces the outlines. */
+.tk-body.tk-reveal { animation: tk-reveal .22s ease-out both; }
+/* Or, when the outlines were on screen, the sections' frames take over from
+   them straight away (sliding to size, see morph.ts) and their contents fade. */
+/* While a section's height is held for the slide, its children keep their size. */
+.tk-morphing > * { flex-shrink: 0; }
+.tk-body.tk-morph :is(.tk-desc, .msgs, .composer, .rail) > *,
+.tk-body.tk-morph .flow > :not(.tk-desc, .msgs, .composer-dock) {
+  animation: tk-reveal .3s ease-out 60ms both;
+}
+/* Comments that arrived after the rest of the ticket replace their outlines. */
+.msgs.msgs-reveal { animation: tk-reveal .22s ease-out both; }
+@keyframes tk-reveal { from { opacity: 0; } }
+/* Nothing to show: a plain panel in place of the messages. */
+.msgs.msgs-empty {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.msgs.msgs-empty > *,
+.msgs.lines.msgs-empty > *,
+.msgs.history.msgs-empty > * {
+  margin-top: 0;
+  border-top: 0;
+}
+.tk-msgs-empty {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+/* The comment outlines collapse to the empty message's height, and the text fades in. */
+.msgs.msgs-collapsing {
+  overflow: hidden;
+  transition: height .3s cubic-bezier(.4, 0, .2, 1);
+}
+.msgs.msgs-collapsing > * { animation: tk-empty-in .22s ease-out .08s both; }
+@keyframes tk-empty-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-o, .tk-body.tk-reveal, .msgs.msgs-reveal, .adf-lightbox, .msgs.msgs-collapsing > * { animation: none; }
+  .msgs.msgs-collapsing { transition: none; }
+  .tk-body.tk-morph :is(.tk-desc, .msgs, .composer, .rail) > *,
+  .tk-body.tk-morph .flow > :not(.tk-desc, .msgs, .composer-dock) { animation: none; }
+  .adf-ticket { transition: none; }
+}

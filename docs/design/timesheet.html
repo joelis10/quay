@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timesheet · Quay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=14">
+<script src="app.js?v=14"></script>
+<style>
+  :root { --hour: 72px; }
+  .ev .et { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .ev .et.one { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .ev.ext { min-width: 0; }
+  .ev.act.mixed { background: var(--surface); border-style: dotted; }
+  .ev.act.mixed .appname { color: var(--text-3); }
+  .allday { display: grid; grid-template-columns: 52px repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .allday > span { font-size: 12px; color: var(--text-3); text-align: right; padding-right: 8px; align-self: center; }
+  .ev-all { display: flex; align-items: center; gap: 6px; margin: 0 6px; padding: 3px 8px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev-all .ico { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .day .mini.over span { background: var(--warn-ink); }
+  .sugg ol { max-height: 56vh; overflow: auto; }
+  .ev.tiny { padding: 0 8px; font-size: 12px; line-height: 15px; display: flex; align-items: center; min-height: 17px; }
+  .ev.tiny .l1 { width: 100%; }
+  .ev.tiny .l1 .key { font-size: 11.5px; }
+  .track { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); margin-bottom: 16px; }
+  .track b { font-size: 14px; }
+  .track .state { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2); }
+  .rec { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+  .track .spacer { flex: 1; }
+  .track a { color: var(--accent-ink); font-weight: 700; font-size: 13.5px; text-decoration: none; }
+  .track a:hover { text-decoration: underline; }
+
+  .week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+  .day { border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-lg); padding: 8px 12px 10px; text-align: left; cursor: pointer; display: grid; gap: 2px; }
+  .day:hover { border-color: var(--line-strong); }
+  .day[aria-current="date"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+  .day .d { font-size: 13.5px; color: var(--text-2); }
+  .day .h { font-family: var(--font-mono); font-size: 14px; font-weight: 500; }
+  .day .h small { color: var(--text-3); font-size: 12.5px; }
+  .day .mini { height: 4px; border-radius: 2px; background: var(--surface-2); margin-top: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+  .day .mini span { display: block; height: 100%; background: var(--accent); }
+  .day .mini span.full { background: var(--text-3); }
+
+  .ts { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .cal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .lanes-h { display: grid; grid-template-columns: 52px repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .lanes-h div { padding: 10px 10px; font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .lanes-h div small { font-weight: 400; color: var(--text-3); font-size: 12.5px; }
+  .grid { position: relative; display: grid; grid-template-columns: 52px repeat(3, minmax(0, 1fr)); height: calc(var(--hour) * 10 + 16px); padding-top: 8px; }
+  .hours { position: relative; }
+  .hours span { position: absolute; right: 8px; font-family: var(--font-mono); font-size: 12px; color: var(--text-3); transform: translateY(-50%); }
+  .lane { position: relative; border-left: 1px solid var(--line); }
+  .hline { position: absolute; left: 52px; right: 0; border-top: 1px solid var(--line); opacity: .7; }
+  .ev { position: absolute; left: 6px; right: 6px; border-radius: var(--r); padding: 4px 8px; overflow: hidden; font-size: 13px; line-height: 1.3; }
+  .ev .l1 { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .ev .l1 .key { font-size: 12.5px; }
+  .ev .l1 .d { margin-left: auto; font-family: var(--font-mono); font-size: 12px; }
+  .ev .l2 { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev.logged { background: color-mix(in oklab, var(--c) 15%, var(--surface)); color: var(--text); }
+  .ev.logged .d { color: var(--text-2); }
+  .ev.act { background: var(--surface-2); color: var(--text-3); border: 1px dashed var(--line-strong); }
+  .ev.act .l2 { color: var(--text-3); }
+  .ev.act .appname { font-weight: 700; color: var(--text-2); }
+  .ev.act .key { opacity: .85; }
+  .ev.ext { background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); display: flex; gap: 6px; align-items: flex-start; }
+  .ev.ext .ico { width: 14px; height: 14px; margin-top: 1px; color: var(--text-3); }
+  .ev.ext.point { padding: 2px 8px; }
+  .ev.gap { border: 1.5px dashed var(--accent); background: color-mix(in oklab, var(--accent) 7%, var(--surface)); color: var(--accent-ink); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 8px; padding: 10px; }
+  .ev.gap b { font-size: 14px; }
+  .now { position: absolute; left: 52px; right: 0; border-top: 2px solid var(--danger); z-index: 3; }
+  .now span { position: absolute; left: -50px; top: -10px; background: var(--danger); color: #fff; font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; padding: 1px 4px; border-radius: 3px; }
+
+  .sugg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); position: sticky; top: 0; }
+  .sugg-h { padding: 14px 16px 10px; }
+  .sugg-h h2 { margin: 0; font-size: 15px; }
+  .sugg-h p { margin: 4px 0 0; font-size: 13px; color: var(--text-3); }
+  .sugg ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .sg { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .sg .cb { margin-top: 3px; }
+  .sg .top { display: flex; align-items: center; gap: 8px; }
+  .sg .top .ttl { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .sg .dur { width: 74px; height: 28px; font-family: var(--font-mono); font-size: 12.5px; text-align: right; padding: 0 8px; }
+  .sg .line { margin-top: 6px; width: 100%; height: 30px; font-size: 13.5px; }
+  .sg .src { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--text-3); }
+  .sg .src span { display: inline-flex; align-items: center; gap: 4px; }
+  .sg .src .ico { width: 13px; height: 13px; }
+  .sugg .ignored { padding: 10px 16px; font-size: 13px; color: var(--text-3); border-bottom: 1px solid var(--line); }
+  .sugg-f { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+  .sugg-f .total { font-family: var(--font-mono); font-size: 13px; color: var(--text-2); margin-right: auto; }
+
+  @media (max-width: 1250px) {
+    .ts { grid-template-columns: minmax(0, 1fr); }
+    .sugg { position: static; order: -1; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"></aside>
+  <main class="main">
+    <header class="topbar">
+      <h1>Timesheet</h1>
+      <button class="btn ghost icon" title="Previous week" style="margin-left:8px"><svg class="ico" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></button>
+      <span class="num" style="font-size:14px;font-weight:600">14 – 18 Dec 2026</span>
+      <button class="btn ghost icon" title="Next week"><svg class="ico" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      <div class="spacer"></div>
+      <a class="btn ghost sm" href="settings.html#tracking" title="Tracking on"><span class="rec" aria-hidden="true"></span><span class="lbl">Tracking</span></a>
+      <a class="btn ghost icon" href="settings.html#tracking" title="Timesheet settings"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/></svg></a>
+      <div class="seg"><button aria-pressed="true">Day</button><button aria-pressed="false">Week</button></div>
+      <button class="btn primary"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Log time</span></button>
+    </header>
+
+    <div class="content">
+
+      <div class="week">
+        <button class="day"><span class="d">Mon 14</span><span class="h">7h 30m <small>/ 7h 30m</small></span><span class="mini"><span class="full" style="width:100%"></span></span></button>
+        <button class="day"><span class="d">Tue 15</span><span class="h">7h 45m <small>/ 7h 30m</small></span><span class="mini"><span class="full" style="width:100%"></span></span></button>
+        <button class="day"><span class="d">Wed 16</span><span class="h">7h 30m <small>/ 7h 30m</small></span><span class="mini"><span class="full" style="width:100%"></span></span></button>
+        <button class="day" aria-current="date"><span class="d">Thu 17</span><span class="h">5h 45m <small>/ 7h 30m</small></span><span class="mini"><span style="width:76.7%"></span></span></button>
+        <button class="day"><span class="d">Fri 18</span><span class="h">0m <small>/ 7h 30m</small></span><span class="mini"><span style="width:0"></span></span></button>
+      </div>
+
+      <div class="ts">
+        <section class="cal" aria-label="Thursday 17 December">
+          <div class="lanes-h">
+            <div></div>
+            <div>Tempo</div>
+            <div>Activity</div>
+            <div>Calendar and GitHub</div>
+          </div>
+          <div class="grid" id="grid">
+            <div class="hours" id="hours"></div>
+            <div class="lane" id="lane-logged"></div>
+            <div class="lane" id="lane-act"></div>
+            <div class="lane" id="lane-ext"></div>
+          </div>
+        </section>
+
+        <aside class="sugg" aria-labelledby="sugg-h">
+          <div id="sugg-before">
+            <div class="sugg-f">
+              <div style="margin-right:auto"><h2 id="sugg-h" style="margin:0;font-size:15px">1h 47m unlogged</h2><span class="muted mono" style="font-size:12.5px">15:05–16:52</span></div>
+              <button class="btn primary sm" id="suggest"><svg class="ico" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>Suggest</button>
+            </div>
+          </div>
+          <div id="sugg-after" hidden>
+          <div class="sugg-h" style="display:flex;align-items:center;gap:8px">
+            <svg class="ico spk" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg><h2>15:05–16:52</h2>
+          </div>
+          <ol>
+            <li class="sg">
+              <input type="checkbox" class="cb" checked aria-label="Include HAL-482">
+              <div>
+                <div class="top"><span class="key" style="--c:#e4572e">HAL-482</span><span class="ttl">Pallet scanner sync failing</span><input class="inp dur" value="1h 05m" aria-label="Duration"></div>
+                <input class="inp line" value="Traced Leeds sync failures to a trailing space in the depot code, opened PR #231" aria-label="Work description">
+                <div class="src"><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></svg>VS Code 52m</span><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></svg>Chrome 13m</span><span><svg class="ico" viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M7 8.2v7.6M17 10.2c0 4-5 3.5-8.6 6.4"/></svg>PR #231</span></div>
+              </div>
+            </li>
+            <li class="sg">
+              <input type="checkbox" class="cb" checked aria-label="Include INT-4">
+              <div>
+                <div class="top"><span class="key" style="--c:#6b7480">INT-4</span><span class="ttl">Client calls</span><input class="inp dur" value="30m" aria-label="Duration"></div>
+                <input class="inp line" value="Brightwell weekly call" aria-label="Work description">
+                <div class="src"><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Google Calendar</span><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></svg>Zoom 30m</span></div>
+              </div>
+            </li>
+            <li class="sg">
+              <input type="checkbox" class="cb" checked aria-label="Include BRT-1043">
+              <div>
+                <div class="top"><span class="key" style="--c:#2e7dbd">BRT-1043</span><span class="ttl">Recipe import drops allergen fields</span><input class="inp dur" value="12m" aria-label="Duration"></div>
+                <input class="inp line" value="Checked the allergen field mapping in the recipe import" aria-label="Work description">
+                <div class="src"><span><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/></svg>Chrome 12m</span></div>
+              </div>
+            </li>
+          </ol>
+          <div class="sugg-f">
+            <span class="total">1h 47m</span>
+            <button class="btn sm" id="regen"><svg class="ico" viewBox="0 0 24 24"><path d="M10 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>Redo</button>
+            <button class="btn primary sm" id="add-all">Log 3</button>
+          </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+renderSidebar("tempo");
+const H = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hour"));
+const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const ICO_CAL = '<svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const ICO_GIT = '<svg class="ico" viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M7 8.2v7.6M17 10.2c0 4-5 3.5-8.6 6.4"/></svg>';
+
+let logged = [
+  ["08:30", "10:15", "HAL-479", "#e4572e", "1h 45m", "Reproduced midnight route cache issue"],
+  ["10:30", "11:00", "INT-12", "#6b7480", "30m", "Daily standup"],
+  ["11:00", "12:40", "BRT-1039", "#2e7dbd", "1h 40m", "Fixed invoice PDF footer overlap"],
+  ["13:15", "14:10", "OKA-74", "#5f8a2a", "55m", "Webhook retry backoff"],
+  ["14:10", "15:05", "MFC-214", "#b23a6f", "55m", "Gift card refund balance"],
+];
+let act = [
+  ["08:31", "09:20", "VS Code", "halden-driver-app", "HAL-479", "#e4572e"],
+  ["09:20", "10:12", "Chrome", "Driver app shows yesterday's routes", "HAL-479", "#e4572e"],
+  ["10:30", "11:00", "Zoom", "Daily standup"],
+  ["11:02", "11:50", "Chrome", "Invoice PDF footer overlaps the totals", "BRT-1039", "#2e7dbd"],
+  ["11:50", "12:38", "VS Code", "brightwell-invoicing", "BRT-1039", "#2e7dbd"],
+  ["13:15", "14:08", "Chrome", "Webhook retries are flooding our Slack", "OKA-74", "#5f8a2a"],
+  ["14:10", "15:02", "Chrome", "Gift card balance not refreshing", "MFC-214", "#b23a6f"],
+  ["15:06", "15:58", "VS Code", "halden-scanner · HAL-482-trim-depot-code", "HAL-482", "#e4572e"],
+  ["15:58", "16:10", "Chrome", "Recipe import drops allergen fields", "BRT-1043", "#2e7dbd"],
+  ["16:10", "16:40", "Zoom", "Brightwell weekly"],
+  ["16:40", "16:52", "Chrome", "Pallet scanner sync failing", "HAL-482", "#e4572e"],
+];
+let ext = [
+  ["10:30", "11:00", "cal", "Daily standup"],
+  ["12:40", "13:15", "cal", "Lunch"],
+  ["15:22", null, "git", "3 commits to halden-scanner"],
+  ["15:41", null, "git", "Opened PR #231 Trim depot codes"],
+  ["16:10", "16:40", "cal", "Brightwell weekly"],
+];
+let gap = ["15:05", "16:52", "1h 47m"], now = "16:52", allDay = null;
+
+if (WORST) {
+  logged = [
+    ["07:02", "07:40", "INT-1", "#6b7480", "38m", "Inbox triage before standup and the handover from the night shift"],
+    ["08:30", "10:15", "HAL-479", "#e4572e", "1h 45m", "Reproduced midnight route cache issue"],
+    ["10:30", "11:00", "INT-12", "#6b7480", "30m", "Daily standup"],
+    ["10:45", "11:30", "BRT-10482", "#2e7dbd", "45m", "Call with the supplier's integration team about the allergen matrix"],
+    ["11:30", "12:40", "BRT-1039", "#2e7dbd", "1h 10m", "Fixed invoice PDF footer overlap"],
+    ["13:15", "14:10", "OKA-74", "#5f8a2a", "55m", "Webhook retry backoff"],
+    ["14:10", "14:14", "MFC-219", "#b23a6f", "4m", "Checkout 502"],
+    ["14:14", "15:05", "MFC-214", "#b23a6f", "51m", "Gift card refund balance"],
+    ["17:00", "18:30", "BRT-10482", "#2e7dbd", "1h 30m", "Allergen matrix import, retesting every supplier file from this morning"],
+    ["19:10", "20:45", "OKA-74", "#5f8a2a", "1h 35m", "Webhook retry backoff, out of hours"],
+    ["21:00", "21:31", "INT-9", "#6b7480", "31m", "Expenses"],
+  ];
+  act = [
+    ["07:02", "07:40", "Mail", "Inbox (1,204 unread) · Halden night shift handover · Re: Re: Re: FW: scanner rollout plan v7 FINAL final"],
+    ["08:31", "10:12", "VS Code", "halden-driver-app · src/features/routes/cache/invalidateRoutesAfterMidnightForAllDepots.ts", "HAL-479", "#e4572e"],
+    ["10:30", "11:00", "Zoom", "Daily standup"],
+    ["11:02", "12:38", "Chrome", "BRT-1039 Invoice PDF footer overlaps the totals on page 2 when the customer has more than forty line items", "BRT-1039", "#2e7dbd"],
+    ["13:15", "14:08", "Switching", "23 switches · Chrome, Slack, Terminal, VS Code", null, null, true],
+    ["14:10", "15:02", "Chrome", "Gift card balance not refreshing", "MFC-214", "#b23a6f"],
+    ["15:06", "16:52", "VS Code", "halden-scanner · HAL-482-trim-depot-code", "HAL-482", "#e4572e"],
+    ["17:00", "18:30", "Chrome", "Allergen matrix import", "BRT-10482", "#2e7dbd"],
+    ["19:10", "20:45", "Terminal", "ssh okapi-prod-webhooks-03 · tail -f /var/log/okapi/webhooks/retry.log", "OKA-74", "#5f8a2a"],
+    ["21:00", "21:31", "Chrome", "Expenses"],
+  ];
+  ext = [
+    ["10:30", "11:00", "cal", "Daily standup"],
+    ["10:30", "11:30", "cal", "Halden go-live readiness review with the depot managers and the firmware vendor"],
+    ["12:40", "13:15", "cal", "Lunch"],
+    ["15:22", null, "git", "3 commits to halden-scanner"],
+    ["15:24", null, "git", "Pushed HAL-482-trim-depot-code-and-validate-every-depot"],
+    ["15:41", null, "git", "Opened PR #231 Trim depot codes"],
+    ["17:00", "18:00", "cal", "Supplier call"],
+    ["17:15", "17:45", "cal", "1:1 with Priya"],
+  ];
+  allDay = "Halden go-live freeze";
+  now = "21:40";
+}
+
+const times = [...logged, ...act, ...ext].flatMap((e) => [toMin(e[0]), toMin(e[1] || e[0])]).concat(gap ? [toMin(gap[0]), toMin(gap[1])] : [], [toMin(now)]);
+const START = Math.min(8, Math.floor(Math.min(...times) / 60));
+const END = Math.max(18, Math.ceil(Math.max(...times) / 60));
+const yOf = (t) => ((toMin(t) - START * 60) / 60) * H;
+const hgt = (a, b) => Math.max(((toMin(b) - toMin(a)) / 60) * H - 2, 17);
+const grid = document.getElementById("grid");
+grid.style.height = `${(END - START) * H + 16}px`;
+const hours = document.getElementById("hours");
+for (let h = START; h <= END; h++) {
+  hours.insertAdjacentHTML("beforeend", `<span style="top:${(h - START) * H}px">${String(h).padStart(2, "0")}:00</span>`);
+  grid.insertAdjacentHTML("beforeend", `<div class="hline" style="top:${(h - START) * H + 8}px"></div>`);
+}
+if (allDay) document.querySelector(".lanes-h").insertAdjacentHTML("afterend", `<div class="allday"><span>All day</span><div></div><div></div><div><span class="ev-all">${ICO_CAL}${allDay}</span></div></div>`);
+
+// Overlapping events share the lane side by side
+function layout(items) {
+  const sorted = items.map((it, i) => ({ ...it, e: it.e - it.s < 10 ? it.s + 15 : it.e, i })).sort((a, b) => a.s - b.s || b.e - a.e);
+  let cluster = [], cols = [], clusterEnd = -1;
+  const flush = () => { cluster.forEach((c) => (c.n = cols.length)); cluster = []; cols = []; };
+  sorted.forEach((it) => {
+    if (it.s >= clusterEnd) flush();
+    let col = cols.findIndex((end) => end <= it.s);
+    if (col === -1) { col = cols.length; cols.push(it.e); } else cols[col] = it.e;
+    it.col = col; cluster.push(it); clusterEnd = Math.max(clusterEnd, it.e);
+  });
+  flush();
+  return sorted.sort((a, b) => a.i - b.i);
+}
+const pos = (l) => l.n > 1 ? `left:calc(6px + (100% - 12px) * ${l.col} / ${l.n});right:auto;width:calc((100% - 12px) / ${l.n} - 3px);` : "";
+
+const L = document.getElementById("lane-logged");
+const A = document.getElementById("lane-act");
+const E = document.getElementById("lane-ext");
+layout(logged.map(([a, b]) => ({ s: toMin(a), e: toMin(b) }))).forEach((l, i) => {
+  const [a, b, k, c, d, w] = logged[i];
+  const h = hgt(a, b);
+  const cls = h < 24 ? " tiny" : "";
+  L.insertAdjacentHTML("beforeend", `<div class="ev logged${cls}" title="${k} ${d} · ${w}" style="--c:${c};top:${yOf(a) + 8}px;height:${h}px;${pos(l)}"><div class="l1"><span class="key">${k}</span>${h > 40 ? "" : `<span class="l2">${w}</span>`}<span class="d">${d}</span></div>${h > 40 ? `<div class="l2">${w}</div>` : ""}</div>`);
+});
+if (gap) L.insertAdjacentHTML("beforeend", `<div class="ev gap" style="top:${yOf(gap[0]) + 8}px;height:${hgt(gap[0], gap[1])}px"><b>${gap[2]}</b><span style="font-size:13px;color:var(--text-2)"></span></div>`);
+layout(act.map(([a, b]) => ({ s: toMin(a), e: toMin(b) }))).forEach((l, i) => {
+  const [a, b, app, t, k, c, mixed] = act[i];
+  const h = hgt(a, b);
+  A.insertAdjacentHTML("beforeend", `<div class="ev act${h < 24 ? " tiny" : ""}${mixed ? " mixed" : ""}" title="${app} · ${t}" style="${c ? `--c:${c};` : ""}top:${yOf(a) + 8}px;height:${h}px;${pos(l)}"><div class="l1"><span class="appname">${app}</span>${k ? `<span class="key">${k}</span>` : ""}</div>${h > 42 ? `<div class="l2">${t}</div>` : ""}</div>`);
+});
+layout(ext.map(([a, b]) => b ? { s: toMin(a), e: toMin(b) } : { s: toMin(a) - 9, e: toMin(a) + 9 })).forEach((l, i) => {
+  const [a, b, kind, t] = ext[i];
+  const ic = kind === "cal" ? ICO_CAL : ICO_GIT;
+  if (b) E.insertAdjacentHTML("beforeend", `<div class="ev ext" title="${t}" style="top:${yOf(a) + 8}px;height:${hgt(a, b)}px;${pos(l)}">${ic}<span class="et${hgt(a, b) < 42 ? " one" : ""}">${t}</span></div>`);
+  else E.insertAdjacentHTML("beforeend", `<div class="ev ext point" title="${a} ${t}" style="top:${yOf(a) + 8 - 11}px;height:22px;${pos(l)}">${ic}<span class="et one">${a} ${t}</span></div>`);
+});
+grid.insertAdjacentHTML("beforeend", `<div class="now" style="top:${yOf(now) + 8}px"><span>${now}</span></div>`);
+
+if (WORST) {
+  const today = document.querySelector('.day[aria-current="date"]');
+  today.querySelector(".h").innerHTML = "11h 05m <small>/ 7h 30m</small>";
+  today.querySelector(".mini span").style.width = "100%";
+  today.querySelector(".mini").classList.add("over");
+  // many suggestions
+  const ol = document.querySelector("#sugg-after ol");
+  const tpl = ol.firstElementChild;
+  [["HAL-99871", "Pallet scanners at Leeds, Wakefield, Doncaster and Hull fail to sync after the firmware upgrade", "48m", "Compared depot_code across every depot config and wrote a validation script for the vendor"],
+   ["MFC-219", "Checkout returns 502", "6m", "Checked the load balancer logs"],
+   ["INT-9", "Expenses", "3m", ""],
+   ["OKA-74", "Webhook retry backoff", "1m", "Restarted the retry worker"]].forEach(([k, t, d, w]) => {
+    const li = tpl.cloneNode(true);
+    li.querySelector(".key").textContent = k;
+    li.querySelector(".ttl").textContent = t;
+    li.querySelector(".dur").value = d;
+    li.querySelector(".line").value = w;
+    ol.appendChild(li);
+  });
+  document.getElementById("add-all").textContent = "Log 7";
+  document.querySelector("#sugg-before h2").textContent = "6h 12m unlogged";
+}
+
+document.querySelectorAll(".topbar .seg").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+}));
+const ICO_LINES = SPARK;
+const gapNote = document.querySelector(".ev.gap span");
+const suggest = document.getElementById("suggest");
+function setState(s) {
+  const sp = suggest.querySelector(".spin");
+  if (sp) { sp.outerHTML = ICO_LINES; suggest.removeAttribute("aria-busy"); }
+  document.getElementById("sugg-before").hidden = s === "after";
+  document.getElementById("sugg-after").hidden = s !== "after";
+  gapNote.textContent = s === "after" ? "3 suggestions" : "";
+  if (s === "running") busy(suggest, 60000);
+}
+contentSwitch();
+const go = mockSwitch("AI:", [["before", "Before"], ["running", "Running"], ["after", "After"]], setState);
+suggest.addEventListener("click", () => busy(suggest, 1400, () => go("after")));
+document.getElementById("regen").addEventListener("click", (e) => busy(e.currentTarget, 1200));
+document.getElementById("add-all").addEventListener("click", () => toast("Logged 3. Thursday: 7h 32m", () => {}));
+</script>
+</body>
+</html>

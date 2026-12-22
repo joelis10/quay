@@ -1,0 +1,94 @@
+/* Design tokens, ported from the mockups (jira-desk-designs/styles.css).
+   Type: Atkinson Hyperlegible Next for UI, IBM Plex Mono for keys, times and durations.
+   Colour: graphite neutrals, one pine accent for actions, client accents carry the colour. */
+
+:root {
+  --font-ui: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+
+  --bg: #e8ebee;
+  --chrome: #dfe3e7;
+  --surface: #ffffff;
+  --surface-2: #f4f6f8;
+  --hover: #eef1f4;
+  --selected: #e1e7ec;
+  --line: #d5dbe0;
+  --line-strong: #b7c0c9;
+
+  --text: #14171b;
+  --text-2: #424a53;
+  --text-3: #5d6671;
+
+  --accent: #1d6b57;
+  --accent-hover: #175747;
+  --on-accent: #ffffff;
+  --accent-soft: #d8eae3;
+  --accent-ink: #145140;
+
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --warn-ink: #774b00;
+  --warn-soft: #fbefd2;
+  --ok-ink: #1d6634;
+  --ok-soft: #dcf0e2;
+
+  /* Code token colours (Prism token categories), checked for at least 4.5:1
+     against the code block background in this theme. */
+  --code-comment: #66707a;
+  --code-keyword: #0052d9;
+  --code-string: #00803a;
+  --code-number: #b85000;
+  --code-function: #8a1fd6;
+  --code-tag: #cc0048;
+  --code-attr: #00768f;
+  --code-punctuation: #4f5861;
+  --code-operator: #2c333a;
+
+  --shadow-pop: 0 10px 28px rgba(16, 20, 24, .16), 0 1px 3px rgba(16, 20, 24, .10);
+  --r-sm: 4px;
+  --r: 6px;
+  --r-lg: 8px;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #111316;
+  --chrome: #16191d;
+  --surface: #1b1f24;
+  --surface-2: #21262c;
+  --hover: #262c33;
+  --selected: #2c333b;
+  --line: #2d343c;
+  --line-strong: #444e59;
+
+  --text: #e9ecef;
+  --text-2: #b9c1c9;
+  --text-3: #959ea8;
+
+  --accent: #52ad8f;
+  --accent-hover: #66bd9f;
+  --on-accent: #0b1a15;
+  --accent-soft: #1c3830;
+  --accent-ink: #93d5bd;
+
+  --danger: #f2756b;
+  --danger-soft: #3b201e;
+  --warn-ink: #efc370;
+  --warn-soft: #382d16;
+  --ok-ink: #86cf9d;
+  --ok-soft: #193224;
+
+  --code-comment: #9ba6b2;
+  --code-keyword: #38bdff;
+  --code-string: #39ff9a;
+  --code-number: #ffb020;
+  --code-function: #c77dff;
+  --code-tag: #ff4f8b;
+  --code-attr: #22e8ff;
+  --code-punctuation: #d0d7de;
+  --code-operator: #ff8ad8;
+
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, .55);
+  color-scheme: dark;
+}
+

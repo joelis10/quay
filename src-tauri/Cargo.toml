@@ -1,0 +1,58 @@
+[package]
+name = "quay-app"
+description = "Quay desktop app: Tauri shell, commands and task supervisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "quay-app"
+
+[[bin]]
+name = "quay-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+quay-core.workspace = true
+quay-platform.workspace = true
+quay-jira.workspace = true
+quay-store.workspace = true
+quay-tempo.workspace = true
+quay-ai.workspace = true
+quay-integrations.workspace = true
+
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-opener.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-global-shortcut.workspace = true
+tauri-specta.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+
+reqwest.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+futures.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+secrecy.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+tauri = { version = "2.13", features = ["test"] }
+rusqlite.workspace = true
+quay-mock.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri = { version = "2.13", features = ["linux-ksni"] }

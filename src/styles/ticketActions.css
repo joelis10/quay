@@ -1,0 +1,572 @@
+/* Ticket actions: status, priority and assignee controls, their menus, and the reply composer. */
+
+.fbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r);
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--c, var(--accent)) 22%, var(--line-strong));
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  max-width: 300px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.fbtn small { color: var(--text-3); font-size: 12.5px; flex: none; }
+.fbtn .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fbtn .ico,
+.fbtn .av,
+.fbtn .spin { flex: none; }
+.fbtn.st { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: #fff; font-weight: 700; }
+.fbtn:disabled { opacity: .5; cursor: not-allowed; }
+.fbtn[aria-busy="true"] { cursor: progress; }
+.fbtn .av { width: 18px; height: 18px; font-size: 10px; }
+
+.ta-ctl { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.ta-ctl > .tag.warn { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+.menu.ta-menu {
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 240px;
+  max-width: 340px;
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ta-menu button { align-items: center; }
+.ta-menu button:disabled { color: var(--text-3); cursor: default; }
+.ta-menu button:disabled:hover { background: none; }
+.ta-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ta-opt-main { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.menu.ta-menu button.ta-opt {
+  background: color-mix(in oklab, var(--sc, var(--text-3)) 12%, var(--surface));
+  color: var(--text);
+}
+/* Tinted options sit apart so each reads as its own block. */
+.menu.ta-menu button.ta-opt + button.ta-opt { margin-top: 3px; }
+.menu.ta-menu button.ta-opt:hover,
+.menu.ta-menu button.ta-opt:focus-visible {
+  background: color-mix(in oklab, var(--sc, var(--text-3)) 24%, var(--surface));
+}
+.menu.ta-menu button.ta-opt[aria-current="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--sc, var(--text-3)) 42%, var(--line));
+}
+.ta-hint { color: var(--text-3); font-size: 12.5px; white-space: nowrap; }
+.ta-check { display: inline-flex; align-items: center; color: currentColor; }
+.ta-check .ico { width: 14px; height: 14px; }
+
+.ta-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.ta-search-wrap > .ico,
+.ta-search-wrap > .spin {
+  position: absolute;
+  left: 12px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.ta-search-wrap .ta-search { width: 100%; height: 30px; padding-left: 30px; font-size: 13.5px; }
+.ta-search-state { display: flex; align-items: center; padding: 7px 10px; color: var(--text-3); }
+.ta-search-state .spin { width: 14px; height: 14px; }
+.ta-search-error { margin: 2px 6px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.composer {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 6px 18px rgba(16, 20, 24, .10), 0 1px 2px rgba(16, 20, 24, .06);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px rgba(16, 20, 24, .10);
+}
+/* Docked to the bottom of the window; the band behind it hides the activity
+   scrolling underneath. */
+.composer-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  padding: 6px 0 16px;
+  background: var(--bg);
+  container-type: inline-size;
+}
+/* The dock's own bottom padding ends the page, so it rests where it sticks. */
+.tk-body.docked { padding-bottom: 0; }
+.tk-body.docked > .rail { margin-bottom: 16px; }
+/* Rich text editor: the editable surface looks like rendered ticket content. */
+.composer-editor { position: relative; }
+.composer-mount { min-width: 0; }
+.composer-input.adf {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  outline: none;
+  padding: 12px 14px;
+  min-height: 48px;
+  max-height: 360px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.composer-input.adf:focus { outline: none; }
+.composer-input.adf > * + * { margin-top: 6px; }
+.composer-input.adf p,
+.composer-input.adf .adf-quote p { max-width: none; }
+.composer-input.adf .adf-list { max-width: none; padding-left: 22px; }
+/* Quotes match rendered ticket content (thin neutral rule); code blocks keep a panel. */
+.composer-input.adf .adf-quote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-3);
+}
+.composer-input.adf .adf-quote > * + * { margin-top: 4px; }
+.composer-input.adf .adf-quote p { margin: 0; }
+.composer-input.adf .composer-code-block { position: relative; }
+.composer-input.adf .composer-code-block pre.adf-code,
+.composer-input.adf pre.adf-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: color-mix(in oklab, var(--text) 5%, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.composer-code-tools {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+}
+.composer-code-lang {
+  height: 22px;
+  max-width: 120px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.composer-code-lang:hover { color: var(--text); border-color: var(--line-strong); }
+.composer-code-lang:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.composer-input.adf[contenteditable="false"],
+.composer-input.adf[aria-readonly="true"] { cursor: default; }
+/* ProseMirror's cursor helpers around atom nodes and trailing breaks. */
+.composer-input .ProseMirror-separator {
+  display: inline !important;
+  border: 0 !important;
+  margin: 0 !important;
+}
+.composer-input .ProseMirror-trailingBreak { display: inline; }
+/* Compact when idle; room to write once focused or holding a draft. */
+.composer:focus-within .composer-input, .composer.has-text .composer-input { min-height: 96px; }
+@media (prefers-reduced-motion: no-preference) {
+  .composer-input { transition: min-height .18s ease; }
+}
+.composer-placeholder {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  pointer-events: none;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.composer.internal { border-color: color-mix(in oklab, var(--warn-ink) 40%, var(--line)); }
+.composer.internal { background: color-mix(in oklab, var(--warn-soft) 45%, var(--surface)); }
+/* Composer messages get their own wrapping line above the toolbar; the row
+   grows and collapses so the text above never jumps. */
+.composer-alert {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.composer-alert.open { grid-template-rows: 1fr; opacity: 1; pointer-events: auto; }
+.composer-alert-inner { min-height: 0; overflow: hidden; }
+.composer-alert .tag.warn {
+  display: inline-block;
+  height: auto;
+  min-height: 22px;
+  max-width: calc(100% - 20px);
+  margin: 0 10px 6px;
+  padding: 3px 8px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer-alert { transition: grid-template-rows .16s ease, opacity .16s ease; }
+}
+/* One toolbar under the text: reply type, formatting and Emoji on the left;
+   Tidy up and Send on the right. Never wraps or scrolls sideways. */
+.composer-f { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; padding: 2px 10px 10px; min-width: 0; }
+.composer-f .spacer { flex: 1 1 0; min-width: 0; }
+.composer-f > .split { flex: none; }
+/* Same 28px height as the small buttons beside it. */
+.composer-mode { flex: none; }
+.composer-mode button { height: 22px; padding: 0 8px; font-size: 13px; }
+.composer-emoji-btn,
+.composer-attach-btn { flex: none; width: 28px; height: 28px; padding: 0; justify-content: center; }
+.composer-emoji-btn .ico,
+.composer-attach-btn .ico { width: 16px; height: 16px; }
+.composer-fmt { position: relative; display: inline-flex; align-items: center; gap: 0; flex: none; }
+.composer-fmt-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--text-3);
+  border-color: transparent;
+  background: transparent;
+}
+.composer-fmt-btn .ico { width: 16px; height: 16px; }
+.composer .composer-fmt-btn { color: var(--text-3); }
+.composer:focus-within .composer-fmt-btn { color: var(--text); }
+.composer .composer-fmt-btn:hover { background: var(--hover); color: var(--text); }
+.composer .composer-fmt-btn[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--text);
+  border-color: transparent;
+}
+.composer .composer-fmt-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.composer-more-fmt { display: none; }
+.composer .composer-fmt .format-menu {
+  left: 0;
+  right: auto;
+  top: auto;
+  bottom: calc(100% + 4px);
+  min-width: 220px;
+  max-width: 280px;
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.format-menu button { align-items: center; }
+.format-menu button[aria-checked="true"] { background: var(--selected); color: var(--text); }
+.format-menu button:disabled,
+.format-menu button[aria-disabled="true"] { color: var(--text-3); opacity: .55; cursor: not-allowed; background: none; }
+.format-menu-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.format-menu-label .ico { width: 15px; height: 15px; }
+.format-menu kbd { font-family: var(--font-mono); font-size: 12px; color: var(--text-3); }
+/* Narrower: six less-used controls collapse into the Aa More menu. */
+@container (max-width: 760px) {
+  .composer-fmt-secondary { display: none; }
+  .composer-more-fmt { display: inline-flex; }
+}
+/* While Bold, Italic and Link are still in the row, More lists only the rest. */
+@container (min-width: 561px) {
+  .format-menu .format-menu-primary { display: none; }
+}
+/* Still narrower: Bold, Italic and Link collapse too; only More remains. */
+@container (max-width: 560px) {
+  .composer-fmt-primary { display: none; }
+}
+@container (max-width: 460px) {
+  .composer-f { gap: 4px; }
+  .composer-mode button { padding: 0 6px; }
+  .composer-f .ai-tidy-btn { width: 28px; padding: 0; justify-content: center; }
+  .composer-f .ai-tidy-btn .ai-tidy-label { display: none; }
+}
+@container (max-width: 360px) {
+  .composer-mode button { padding: 0 5px; font-size: 12.5px; }
+  .composer-f .split > .btn.primary:first-child { min-width: 68px; }
+}
+/* Extreme widths drop secondary toolbar shortcuts so the formatting group and Send never overflow. */
+@container (max-width: 340px) {
+  .composer-emoji-btn, .composer-f .ai-tidy-btn { display: none; }
+  .composer-f .split > .btn.primary:first-child { min-width: 52px; }
+}
+@container (max-width: 260px) {
+  .composer-f { gap: 2px; }
+  .composer-f .split > .btn + .btn { display: none; }
+}
+
+/* Inline image preview inserted from paste or drop, at its sent width. */
+.composer-input .composer-local-image {
+  position: relative;
+  display: block;
+  width: 25%;
+  max-width: 100%;
+  margin: 6px 0;
+  line-height: 0;
+}
+.composer-local-image-img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.composer-local-image .composer-image-remove {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.composer-local-image .composer-image-remove:hover { background: var(--hover); color: var(--text); }
+.composer-local-image .composer-image-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Nothing to remove or resize while the draft is being sent. */
+[aria-readonly="true"] .composer-local-image .composer-image-remove,
+[aria-readonly="true"] .composer-local-image .composer-image-resize,
+[aria-readonly="true"] .composer-local-image .composer-image-size { display: none; }
+.composer-local-image:hover .composer-image-remove,
+.composer-local-image:focus-within .composer-image-remove,
+.composer-local-image.ProseMirror-selectednode .composer-image-remove { opacity: 1; }
+.composer-local-image.ProseMirror-selectednode .composer-local-image-img { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Image resize handles, matching the dashboard panel handles. */
+.composer-image-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0;
+}
+.composer-image-resize-w { left: 0; border-radius: 0 4px 4px 0; }
+.composer-image-resize-e { right: 0; border-radius: 4px 0 0 4px; }
+.composer-image-resize::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: min(22px, 100%);
+  border-radius: 2px;
+  background: var(--text-3);
+  opacity: .45;
+  transform: translate(-50%, -50%);
+}
+.composer-image-resize:hover,
+.composer-image-resize:focus-visible {
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  color: var(--accent-ink);
+  outline: none;
+}
+.composer-image-resize:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.composer-image-resize:hover::after,
+.composer-image-resize:focus-visible::after { background: var(--accent-ink); opacity: .9; }
+.composer-local-image:hover .composer-image-resize,
+.composer-local-image:focus-within .composer-image-resize,
+.composer-local-image.ProseMirror-selectednode .composer-image-resize,
+.composer-local-image.resizing .composer-image-resize { opacity: 1; }
+.composer-image-size {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+.composer-image-size::before { content: attr(data-size); }
+.composer-local-image.resizing .composer-image-size { opacity: 1; }
+
+/* File dragged over the composer. */
+.composer.is-file-drop {
+  border-color: var(--accent);
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+}
+.composer.is-file-drop .composer-input.adf {
+  background: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+
+/* Floating formatting bar above a text selection. */
+.composer-format-bar {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-pop);
+}
+.composer-format-bar.above { transform: translate(-50%, calc(-100% - 6px)); }
+.composer-format-bar.below { transform: translate(-50%, 6px); }
+.fmt-btn {
+  height: 26px;
+  min-width: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fmt-btn:hover { background: var(--hover); color: var(--text); }
+.fmt-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fmt-btn[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.fmt-code { font-family: var(--font-mono); font-size: 12px; }
+.fmt-link { font-size: 12.5px; }
+
+/* Link popover and emoji typeahead near the selection. */
+.composer-link-pop {
+  position: absolute;
+  z-index: 25;
+  width: 300px;
+  max-width: calc(100% - 20px);
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+}
+.composer-link-pop.above { transform: translate(-50%, calc(-100% - 6px)); }
+.composer-link-pop.below { transform: translate(-50%, 6px); }
+.composer-link-pop label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+.composer-link-pop .inp { width: 100%; height: 30px; }
+.composer-link-error { font-size: 12.5px; color: var(--danger); }
+.composer-link-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.emoji-typeahead {
+  position: absolute;
+  z-index: 28;
+  width: 260px;
+  max-width: calc(100% - 20px);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+}
+.emoji-typeahead-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, auto) minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+.emoji-typeahead-item[aria-selected="true"], .emoji-typeahead-item:hover { background: var(--hover); }
+.emoji-typeahead-char { font-size: 18px; line-height: 1; text-align: center; }
+.emoji-typeahead-name { font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+.emoji-typeahead-label { color: var(--text-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Emoji picker popover above the toolbar. */
+.composer-emoji-pop {
+  position: absolute;
+  z-index: 30;
+  left: 10px;
+  bottom: 46px;
+  width: min(340px, calc(100% - 20px));
+  max-height: min(360px, 70vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+.emoji-search { padding: 8px; border-bottom: 1px solid var(--line); }
+.emoji-search .inp { width: 100%; height: 30px; }
+.emoji-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 8px; }
+.emoji-section h4 { margin: 8px 0 4px; font-size: 12.5px; color: var(--text-3); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 2px; }
+.emoji-option {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  line-height: 1;
+}
+.emoji-option span { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; line-height: 1; }
+.emoji-option:hover { background: var(--hover); }
+.emoji-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.emoji-state { margin: 0; padding: 14px; color: var(--text-3); font-size: 13px; }
+
+/* Ticket cards inside the editor, the same card used in ticket content. */
+.composer-inline-card { display: inline-block; vertical-align: middle; max-width: 100%; }
+.composer-inline-card .adf-ticket { vertical-align: middle; margin: 0 1px; }
+.composer-card-fallback, .composer-card-url { color: var(--accent-ink); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-local-image .composer-image-remove,
+  .composer-image-resize,
+  .composer-image-size { transition: opacity .12s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer,
+  .composer-local-image .composer-image-remove,
+  .composer-image-resize,
+  .composer-image-size { transition: none; }
+}

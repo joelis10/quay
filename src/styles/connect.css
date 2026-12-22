@@ -1,0 +1,75 @@
+/* Connect screen, settings layout and small additions used by the app wiring. */
+
+/* ---------- Connect screen ---------- */
+.app.connect-app { display: block; position: relative; }
+.connect-drag { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 1; }
+.connect-main {
+  height: 100vh; overflow: auto; display: grid; place-items: center;
+  padding: 60px 24px 40px; position: relative; z-index: 2;
+}
+.connect-card {
+  width: min(440px, 100%); padding: 24px; display: grid; gap: 14px;
+  position: relative; z-index: 2;
+}
+.connect-card h1 { margin: 0 0 2px; font-size: 20px; font-weight: 700; }
+.connect-hint { font-size: 12px; line-height: 1.4; }
+.connect-submit { width: 100%; justify-content: center; height: 36px; }
+.connect-ico { display: inline-flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; }
+.connect-card .inp:disabled { opacity: .55; }
+.site-group { display: flex; align-items: stretch; }
+.site-group input.inp {
+  flex: 1; min-width: 0;
+  border-top-right-radius: 0; border-bottom-right-radius: 0;
+}
+.site-group select.inp {
+  flex: none; width: auto; padding: 0 8px 0 10px;
+  border-left: 0;
+  border-top-left-radius: 0; border-bottom-left-radius: 0;
+}
+.connect-error { min-height: 22px; margin-top: -4px; display: flex; align-items: center; }
+.connect-error .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Settings layout (ported from docs/design/settings.html) ---------- */
+.set { display: grid; grid-template-columns: 196px minmax(0, 860px); gap: 32px; align-items: start; }
+.set-nav { position: sticky; top: 0; display: grid; gap: 2px; }
+.set-nav a { display: block; padding: 7px 10px; border-radius: var(--r); text-decoration: none; color: var(--text-2); font-size: 14px; }
+.set-nav a:hover { background: var(--hover); color: var(--text); }
+.set-nav a[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 0 0 1px var(--line); }
+.set-nav a[aria-disabled="true"] { color: var(--text-3); opacity: .55; pointer-events: none; }
+.pane { display: none; }
+.pane.on { display: grid; gap: 28px; }
+.section-switch .pane.on { animation: pane-in .22s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes pane-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .section-switch .pane.on { animation: none; }
+}
+.pane > header h2 { margin: 0; font-size: 20px; }
+.pane > header p { margin: 4px 0 0; color: var(--text-2); max-width: 64ch; }
+
+.block h3 { margin: 0 0 4px; font-size: 15px; }
+.block > p { margin: 0 0 12px; color: var(--text-3); font-size: 13.5px; max-width: 70ch; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.opt { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.opt:first-child { border-top: 0; }
+.opt .txt { flex: 1; min-width: 220px; }
+.opt .txt b { display: block; font-size: 14px; }
+.opt .txt > span { display: block; font-size: 13.5px; color: var(--text-3); }
+.opt.master b { font-size: 15px; }
+.opt.sub { padding-left: 44px; background: var(--surface-2); }
+/* Rows that belong to one setting: one divider above the group, none inside it. */
+.opt-group { border-top: 1px solid var(--line); }
+.opt-group:first-child { border-top: 0; }
+.opt-group > .opt { border-top: 0; }
+.opt-group > .opt.opt-joined { padding-top: 0; }
+.opt-group > .opt.opt-joined .txt b { font-weight: 400; color: var(--text-2); }
+
+@media (max-width: 1100px) {
+  .set { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .set-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+}
+
+/* ---------- Sidebar loading count ---------- */
+.side-item .meta .spin { display: block; width: 12px; height: 12px; border-width: 2px; opacity: .7; }
+
+.btn.danger-btn { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 45%, var(--line-strong)); }
+.btn.danger-btn:hover { background: var(--danger-soft); }

@@ -1,0 +1,170 @@
+/* Dashboard additions. Base panel, row and dialog styles live in app.css. */
+
+.span-6 { grid-column: span 6; }
+.span-12 { grid-column: span 12; }
+
+@media (max-width: 1360px) {
+  .dash .span-6,
+  .dash .span-8,
+  .dash .span-12 { grid-column: span 12; }
+  .dash .span-4,
+  .dash .span-8.m-6 { grid-column: span 6; }
+}
+
+@media (max-width: 980px) {
+  .dash .span-4,
+  .dash .span-6,
+  .dash .span-8,
+  .dash .span-8.m-6,
+  .dash .span-12 { grid-column: span 12; }
+}
+
+/* Loading and error count slot */
+.panel-h .n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 17px;
+  min-width: 1ch;
+}
+.panel-h .n .spin {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+.panel-h .n-err { color: var(--danger); }
+
+/* Panel loading placeholders: same grid and line heights as real rows, with
+   the shared skeleton wave tinted by the panel colour (`--space`). */
+.row-skel { cursor: default; }
+.row-skel:hover { background: var(--surface); }
+.row-skel .key,
+.row-skel .age {
+  display: flex;
+  align-items: center;
+  height: calc(13px * 1.45);
+  padding-top: 0;
+}
+.skel-line { display: flex; align-items: center; min-width: 0; }
+.skel-title-line { height: calc(14px * 1.45); }
+.skel-sub-line { height: 22px; margin-top: 3px; }
+.row-skel .skel-sub-line .skel-bar { height: 8px; }
+.row-skel .skel-status { display: flex; align-items: center; min-width: 0; }
+.row-skel .skel-av { display: flex; align-items: center; }
+.row-skel .skel-av-bar { width: 24px; height: 24px; border-radius: 50%; transform-origin: center; }
+
+/* Rows that arrive after a skeleton rise in one after another. */
+.row.row-in {
+  animation: rise-in .3s cubic-bezier(.2, .7, .2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 14ms);
+}
+
+/* Collapsible filter chips */
+.filters-toggle .chev {
+  display: inline-flex;
+  transition: transform 120ms ease;
+}
+.filters-toggle .chev.expanded { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .filters-toggle .chev { transition: none; }
+}
+.chips { align-items: flex-start; flex-wrap: nowrap; }
+.chips .chip-list { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.chips .btn.icon { flex: none; }
+
+/* Panel filter editor */
+.filter-top { gap: 16px; align-items: end; }
+.filter-title-field { flex: 1; min-width: 200px; }
+.filter-bottom { gap: 16px; align-items: end; }
+.filter-sort-field { flex: 1; max-width: 280px; min-width: 160px; }
+.filter-bottom-wrap { display: grid; gap: 6px; }
+.filter-rows-field .inp { width: 80px; }
+.rows-warn { min-height: 22px; }
+
+.accents button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.seg button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.match-select {
+  height: 28px;
+  font-size: 13.5px;
+}
+.cond .inp,
+.cond .sel {
+  min-width: 0;
+  width: 100%;
+}
+.inp[aria-invalid="true"] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dlg-f p.jql {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The scrolling dialog body can take focus; it doesn't need a ring. */
+.dlg-b:focus { outline: none; }
+
+/* Tempo panels and Settings › Accounts */
+.tempo-body.is-loading { min-height: 230px; }
+.tempo-off { display: flex; align-items: center; gap: 10px; min-height: 64px; }
+.tempo-off > span { color: var(--text-3); font-size: 13.5px; }
+.tempo-err { margin: 6px 0 2px; }
+.wl-list { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.wl-empty { margin: 0; padding: 8px 0 4px; color: var(--text-3); font-size: 13.5px; }
+.week-bars.is-loading { visibility: hidden; }
+.week-foot.is-loading { visibility: hidden; min-height: 39px; }
+.week-bars div b { font-weight: 700; color: var(--text-2); }
+
+.opt.tempo-loading { min-height: 65px; }
+.opt .txt label { display: block; font-size: 14px; font-weight: 700; }
+.tempo-token { flex: 1 1 260px; min-width: 220px; }
+.tempo-token .inp { min-width: 0; width: 100%; }
+.tempo-hint { font-size: 12.5px; }
+.tempo-connect-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tempo-hours-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.tempo-hours { width: 88px; }
+
+/* Dashboard icon picker */
+dialog.icon-dlg { width: min(380px, 92vw); }
+.icon-dlg-body { padding: 10px 22px 18px; gap: 0; }
+.icon-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.icon-choice {
+  position: relative; width: 100%; aspect-ratio: 1; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text-2);
+  cursor: pointer;
+}
+.icon-choice:hover { background: var(--hover); color: var(--text); border-color: var(--line-strong); }
+.icon-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon-choice .ico { width: 20px; height: 20px; }
+.icon-choice[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.icon-check {
+  position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
+}
+.icon-check .ico { width: 10px; height: 10px; stroke-width: 2.4; }
+.icon-dlg-foot { justify-content: space-between; }

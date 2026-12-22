@@ -1,0 +1,8 @@
+# Dev builds on macOS are signed with a stable local identity before they run,
+# so Keychain "Always Allow" and privacy permissions survive rebuilds.
+# See scripts/macos-dev-cert.sh. Without that certificate, builds run unsigned.
+[target.aarch64-apple-darwin]
+runner = "scripts/macos-dev-run.sh"
+
+[target.x86_64-apple-darwin]
+runner = "scripts/macos-dev-run.sh"

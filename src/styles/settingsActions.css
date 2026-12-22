@@ -1,0 +1,103 @@
+/* Settings › Quick actions, the preset modal, people picker and Settings › Pots. */
+
+.preset-box { overflow: hidden; }
+.preset-list { display: grid; }
+.preset-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center;
+  padding: 12px 16px; border-top: 1px solid var(--line);
+}
+.preset-row:first-child { border-top: 0; }
+.preset-text { min-width: 0; }
+.preset-name {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 14px; overflow-wrap: anywhere;
+}
+.preset-row .d {
+  display: block; margin-top: 2px; font-size: 13px; color: var(--text-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.preset-row .tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.box-f { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.box-f p { margin: 0; flex: 1; font-size: 13px; color: var(--text-3); }
+
+/* Preset modal */
+.preset-dlg { width: min(720px, 94vw); }
+.preset-body { gap: 18px; }
+.preset-body .act-list { gap: 8px; }
+.chg-val { min-width: 0; display: grid; gap: 8px; }
+/* A chosen person: the name fills the select and "Change" sits inside it,
+   before the chevron, so every value control in the list has the same width. */
+.person-cell { position: relative; display: flex; align-items: center; min-width: 0; min-height: 34px; }
+.person-cell .sel { flex: 1 1 0; width: 0; min-width: 0; text-overflow: ellipsis; }
+.person-cell:has(.person-change) .sel { padding-right: 92px; }
+.person-cell .person-change {
+  position: absolute; right: 30px; top: 50%; transform: translateY(-50%);
+  white-space: nowrap; color: var(--text-3); font-size: 12.5px; font-weight: 600; text-decoration: none;
+}
+.person-cell .person-change:hover { color: var(--accent-ink); text-decoration: underline; }
+.person-cell .person-change:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-wrap { position: relative; display: flex; min-width: 0; }
+.ctl-wrap .sel { width: 100%; min-width: 0; padding-right: 28px; }
+.ctl-wrap > .spin {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px; color: var(--text-3); pointer-events: none;
+}
+.sel.ctl-loading { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; color: var(--text-3); }
+.sel.ctl-loading .spin { width: 14px; height: 14px; }
+.preset-hint, .preset-error { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-box {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 12px;
+  max-height: 150px; overflow: auto; padding: 8px 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface);
+}
+.scope-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; font-size: 13.5px; }
+.scope-row.muted { color: var(--text-3); opacity: .72; }
+.scope-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-delete-zone { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-delete { color: var(--danger); }
+.preset-confirm { font-size: 13px; font-weight: 600; color: var(--text-2); }
+
+/* People picker: spinner replaces the search icon while loading, no layout shift. */
+.people-picker { display: grid; gap: 6px; min-width: 0; }
+.people-search { position: relative; display: flex; align-items: center; min-width: 0; }
+.people-search > .ico,
+.people-search > .spin {
+  position: absolute; left: 10px; width: 14px; height: 14px; color: var(--text-3); pointer-events: none;
+}
+.people-search .people-input { width: 100%; min-width: 0; padding-left: 32px; }
+.people-list {
+  list-style: none; margin: 0; padding: 2px; display: grid; gap: 2px; max-height: 170px; overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface);
+}
+.people-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none;
+  padding: 6px 8px; border-radius: var(--r-sm); text-align: left; font: inherit; font-size: 13.5px; cursor: pointer;
+}
+.people-opt .av { width: 22px; height: 22px; }
+.people-opt:hover, .people-opt.on { background: var(--hover); }
+.people-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.people-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.people-empty { padding: 6px 8px; font-size: 13px; color: var(--text-3); }
+
+/* People picker modal: stacked above the preset editor, fixed results height */
+.people-dlg { width: min(420px, 94vw); }
+.people-dlg-body { padding-top: 8px; }
+.people-dlg .people-list {
+  height: 200px; max-height: 200px; overflow-y: auto; overscroll-behavior: contain;
+}
+
+/* Settings › Pots */
+.pot-block { display: grid; gap: 12px; }
+.pot-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pot-head h3 { margin: 0; font-size: 15px; }
+.pot-box { overflow: hidden; }
+.pot-list .pot-row {
+  grid-template-columns: 18px 18px minmax(0, 1fr); align-items: center;
+  height: auto; min-height: 52px; padding: 8px 16px;
+}
+.pot-copy { display: grid; gap: 2px; min-width: 0; }
+.pot-name { font-size: 14px; overflow-wrap: anywhere; }
+.pot-desc { font-size: 12.5px; overflow-wrap: anywhere; }
+.pot-save-error { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

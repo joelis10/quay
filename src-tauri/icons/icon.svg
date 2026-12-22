@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Placeholder mark: a quay edge over water, pine on graphite. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#1d6b57"/>
+  <path d="M300 330h424v170H300z" fill="#e9ecef"/>
+  <path d="M300 500h170v190H300z" fill="#e9ecef"/>
+  <path d="M520 600c40 0 60 22 100 22s60-22 100-22" fill="none" stroke="#93d5bd" stroke-width="34" stroke-linecap="round"/>
+  <path d="M520 690c40 0 60 22 100 22s60-22 100-22" fill="none" stroke="#93d5bd" stroke-width="34" stroke-linecap="round"/>
+</svg>

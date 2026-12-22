@@ -1,0 +1,182 @@
+/* Tray popover window and browser mock route. Uses the shared design tokens
+   and both themes; no gradients, glows or side stripes. */
+
+body:has(.tray-pop) {
+  background: var(--bg);
+}
+
+.tray-pop {
+  width: 100%;
+  max-width: 320px;
+  height: 100vh;
+  max-height: 320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.tray-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tray-rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-3);
+  box-sizing: border-box;
+  flex: none;
+}
+
+.tray-rec.on {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.tray-today {
+  margin-left: auto;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.tray-today b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.tray-now {
+  flex: none;
+  min-height: 92px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tray-now-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tray-app {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-elapsed {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-title {
+  font-size: 13.5px;
+  color: var(--text-2);
+  min-height: 38px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tray-controls {
+  padding: 12px 14px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tray-toggle {
+  width: 100%;
+  min-height: 32px;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tray-toggle .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.tray-mode .seg {
+  display: flex;
+  width: 100%;
+}
+
+.tray-mode .seg button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.tray-error {
+  min-height: 18px;
+  font-size: 12.5px;
+  color: var(--danger);
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-foot {
+  margin-top: auto;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.tray-foot .btn {
+  flex: 1;
+  justify-content: center;
+  min-height: 30px;
+}
+
+.tray-foot .btn:focus-visible,
+.tray-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tray-pop .tag {
+  height: 20px;
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tray-pop * {
+    transition: none;
+  }
+}

@@ -1,0 +1,496 @@
+/* Space ticket list: dense, calm table under a two-row header matching the ticket page. */
+
+.sl-content { --sl-pad-top: 18px; padding-top: var(--sl-pad-top); }
+@media (max-width: 980px) {
+  .sl-content { --sl-pad-top: 14px; }
+}
+/* Zero-height marker above the card: when it scrolls past the top of the
+   list, the table header is stuck (see useStuckHeader). */
+.sl-stuck-marker { height: 0; }
+
+.space-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: space-list;
+}
+
+/* ---------- Header (mirrors the ticket page's .tk-head/.tk-r1/.tk-r2) ---------- */
+.sl-head {
+  --sl-row-pad: 24px;
+  --sl-gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--sl-row-pad) 0 var(--sl-gap);
+  display: grid;
+  gap: 0;
+}
+.sl-r1 { display: flex; align-items: center; gap: 10px; min-width: 0; height: 52px; }
+.sl-r1 > :not(.sl-space):not(.spacer) { flex: none; }
+.sl-r1 .spacer { flex: 1 1 0; min-width: 0; }
+
+.sl-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--c);
+  color: var(--c-on, var(--on-accent));
+  font-weight: 700;
+  font-size: 12.5px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.sl-space {
+  margin: 0;
+  min-width: 0;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  line-height: inherit;
+  color: var(--c-ink, color-mix(in oklab, var(--c) 55%, var(--text)));
+  font-weight: 700;
+  white-space: nowrap;
+}
+[data-theme="dark"] .sl-space { color: var(--c-ink-dark, var(--c-ink, color-mix(in oklab, var(--c) 55%, var(--text)))); }
+.sl-count {
+  min-width: 82px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  flex: none;
+}
+.sl-refresh { flex: none; }
+
+.sl-r2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  /* 28px controls plus 10px padding: border-box, so the padding counts. */
+  min-height: 38px;
+  padding-bottom: 10px;
+  container-type: inline-size;
+  container-name: space-head-row;
+}
+/* Row 2 starts under the traffic lights on macOS; row 1 starts after the global nav buttons. */
+.platform-macos .sl-r2 {
+  margin-left: calc(var(--lights-x) - var(--head-inset) - var(--head-nav) - var(--sl-gap));
+}
+
+.sl-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 260px;
+  min-width: 140px;
+  max-width: 280px;
+  margin-left: 6px;
+}
+.sl-search > .ico {
+  position: absolute;
+  left: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.sl-search input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px 0 27px;
+  border: 1px solid color-mix(in oklab, var(--c) 22%, var(--line-strong));
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: 13px;
+}
+.sl-search input::placeholder { color: var(--text-3); }
+.sl-search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sl-search input:disabled { opacity: .6; }
+
+.sl-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  max-width: 210px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--c) 22%, var(--line-strong));
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+}
+.sl-tool:hover { background: var(--hover); }
+.sl-tool[aria-expanded="true"] { background: var(--hover); }
+.sl-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sl-tool > span { color: var(--text-2); }
+.sl-tool b {
+  min-width: 0;
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.sl-tool > .ico { width: 12px; height: 12px; color: var(--text-3); }
+.sl-tool.active {
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--line-strong));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+}
+.sl-tool.active b { color: var(--accent-ink); font-weight: 700; }
+
+.sl-menu-wrap { position: relative; flex: none; min-width: 0; }
+
+.sl-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  display: grid;
+  gap: 1px;
+  min-width: 190px;
+  max-width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.sl-menu-right { left: auto; right: 0; }
+.sl-menu-title {
+  padding: 5px 8px 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+.sl-menu-group { display: grid; gap: 1px; }
+.sl-menu-group + .sl-menu-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
+.sl-menu-empty {
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.sl-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sl-check:hover { background: var(--hover); }
+.sl-check span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sl-check .sl-check-count {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.sl-check.locked { color: var(--text-3); cursor: default; }
+.sl-check.locked:hover { background: none; }
+
+.sl-select-wrap { display: inline-flex; flex: none; min-width: 0; }
+.sl-sel {
+  height: 28px;
+  padding: 0 7px;
+  border-color: color-mix(in oklab, var(--c) 22%, var(--line-strong));
+  font-size: 13px;
+  max-width: 140px;
+  flex: none;
+}
+
+.sl-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: none;
+}
+.sl-sort > .ico {
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  flex: none;
+}
+.sl-dir {
+  padding: 0;
+  flex: none;
+}
+.sl-dir .ico { transition: transform 120ms ease; }
+.sl-dir.asc .ico { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .sl-dir .ico { transition: none; }
+}
+
+/* Squeezed row 2: the search shrinks first; collapse filter values before wrapping. */
+@container space-head-row (max-width: 900px) {
+  .sl-tool b { display: none; }
+}
+
+.sl-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--line));
+  border-radius: var(--r);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13.5px;
+}
+.sl-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sl-error .btn { flex: none; }
+
+/* ---------- Table ---------- */
+.sl-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  /* Clip header, row hover/focus fills and footer bars to the rounded
+     border without creating a scroll container (so the header still sticks
+     to the list's scroll area). The Columns menu lives in the toolbar,
+     outside this card, so it is not clipped. */
+  overflow: clip;
+  /* Header top corners; flattened while the header is stuck. */
+  --sl-th-radius: calc(var(--r-lg) - 1px);
+}
+
+.sl-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+/* Sticks flush to the top edge of the scroll area (under the app header),
+   not below the list's top padding. */
+.sl-table thead th {
+  position: sticky;
+  top: calc(-1 * var(--sl-pad-top, 0px));
+  z-index: 2;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sl-table thead th.col-key { padding-left: 14px; }
+.sl-table tbody td.col-key { padding-left: 14px; }
+/* Match the card's inner curve (outer radius minus its 1px border) so the
+   sticky header keeps rounded top corners when it sticks below the card top. */
+.sl-table thead th:first-child {
+  border-top-left-radius: var(--sl-th-radius);
+}
+.sl-table thead th:last-child {
+  border-top-right-radius: var(--sl-th-radius);
+}
+/* Stuck under the app header, the top corners flatten to meet it. */
+.sl-table thead th:first-child, .sl-table thead th:last-child { transition: border-radius .12s ease; }
+.sl-card.header-stuck { --sl-th-radius: 0px; }
+@media (prefers-reduced-motion: reduce) {
+  .sl-table thead th:first-child, .sl-table thead th:last-child { transition: none; }
+}
+
+.sl-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.sl-th-btn:hover { color: var(--text); }
+.sl-th-btn.active { color: var(--text); }
+.sl-th-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sl-th-btn > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.sl-th-ico {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: .35;
+}
+.sl-th-ico .ico { width: 12px; height: 12px; }
+.sl-th-btn.active .sl-th-ico,
+.sl-th-btn:hover .sl-th-ico { opacity: .85; }
+.sl-th-ico.asc .ico { transform: rotate(180deg); }
+.sl-th-label { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
+
+.sl-table tbody td {
+  height: 38px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13.5px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-table tbody tr:last-child td { border-bottom: 0; }
+
+/* Keys are 13px IBM Plex Mono (0.6em per character) plus the cell's 14px + 12px padding. */
+.sl-table .col-key { width: calc(var(--sl-key-chars, 10) * 7.8px + 28px); }
+.sl-table .col-status { width: 160px; }
+.sl-table .col-assignee { width: 170px; }
+.sl-table .col-priority { width: 84px; }
+.sl-table .col-type { width: 140px; }
+.sl-table .col-reporter { width: 140px; }
+.sl-table .col-updated { width: 92px; }
+.sl-table .col-created { width: 92px; }
+
+.sl-row { cursor: grab; }
+.sl-row:hover td { background: var(--hover); }
+.sl-row:focus { outline: none; }
+.sl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sl-row:focus-visible td { background: var(--hover); }
+.sl-row.dragging { opacity: .45; }
+
+.sl-summary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.sl-pill {
+  display: inline-block;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--sc) 22%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--sc) 13%, var(--surface));
+  color: color-mix(in oklab, var(--sc) 65%, var(--text));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-assignee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sl-assignee .av { width: 22px; height: 22px; font-size: 10.5px; }
+.sl-assignee-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sl-priority,
+.sl-type,
+.sl-person {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sl-time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-muted { color: var(--text-3); font-size: 13px; }
+
+.sl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 16px 36px;
+  color: var(--text-3);
+  font-size: 13.5px;
+  text-align: center;
+}
+.sl-empty p { margin: 0; }
+
+.sl-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.sl-more .btn { min-width: 120px; justify-content: center; }
+
+/* Optional columns step aside when the list is narrower. The sticky header
+   keeps a rounded right corner on whichever column is last visible. */
+@container space-list (max-width: 1000px) {
+  .sl-table .col-created { display: none; }
+  .sl-table thead th:not(.col-created):not(:has(~ th:not(.col-created))) {
+    border-top-right-radius: var(--sl-th-radius);
+  }
+}
+@container space-list (max-width: 900px) {
+  .sl-table .col-type,
+  .sl-table .col-reporter { display: none; }
+  .sl-table thead th:not(.col-created):not(.col-type):not(.col-reporter):not(:has(~ th:not(.col-created):not(.col-type):not(.col-reporter))) {
+    border-top-right-radius: var(--sl-th-radius);
+  }
+}
+@container space-list (max-width: 620px) {
+  .sl-table .col-assignee,
+  .sl-table .col-priority { display: none; }
+  .sl-table thead th:not(.col-created):not(.col-type):not(.col-reporter):not(.col-assignee):not(.col-priority):not(:has(~ th:not(.col-created):not(.col-type):not(.col-reporter):not(.col-assignee):not(.col-priority))) {
+    border-top-right-radius: var(--sl-th-radius);
+  }
+}
+
+/* Placeholder rows while the first page loads. The fade-in and diagonal wave
+   live in skeleton.css; `.sl-skel` sizes the bars to the dense table rows. */
+.sl-skel-row td { cursor: default; }
+.sl-skel { height: 10px; }
+
+/* Real rows rise into place one after another as they arrive. */
+.sl-row.sl-in {
+  animation: rise-in .3s cubic-bezier(.2, .7, .2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 14ms);
+}

@@ -1,0 +1,21 @@
+//! OS integration. Platform-specific code lives behind `cfg(target_os)` in
+//! per-platform modules, and every public API here works on both macOS and
+//! Linux (reporting "unsupported" where a feature isn't available yet).
+//!
+//! `unsafe` is denied crate-wide. FFI modules opt in with
+//! `#[allow(unsafe_code)]` and a `// SAFETY:` comment on every block.
+
+pub mod activity;
+pub mod app_visibility;
+pub mod browsers;
+pub mod notifications;
+pub mod secrets;
+pub mod session;
+pub mod text_input;
+pub mod tray_host;
+mod tz;
+pub mod window_spaces;
+
+pub use tz::{local_midnight_unix_seconds, local_utc_offset_minutes, local_utc_offset_minutes_at};
+
+pub use secrets::{SecretError, SecretKind, Secrets};

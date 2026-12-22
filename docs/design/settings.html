@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Quay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=14">
+<script src="app.js?v=14"></script>
+<style>
+  .set { display: grid; grid-template-columns: 196px minmax(0, 860px); gap: 32px; align-items: start; }
+  .set-nav { position: sticky; top: 0; display: grid; gap: 2px; }
+  .set-nav a { display: block; padding: 7px 10px; border-radius: var(--r); text-decoration: none; color: var(--text-2); font-size: 14px; }
+  .set-nav a:hover { background: var(--hover); color: var(--text); }
+  .set-nav a[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 0 0 1px var(--line); }
+  .pane { display: none; }
+  .pane.on { display: grid; gap: 28px; }
+  .pane > header h2 { margin: 0; font-size: 20px; }
+  .pane > header p { margin: 4px 0 0; color: var(--text-2); max-width: 64ch; }
+
+  .block h3 { margin: 0 0 4px; font-size: 15px; }
+  .block > p { margin: 0 0 12px; color: var(--text-3); font-size: 13.5px; max-width: 70ch; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .opt { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .opt:first-child { border-top: 0; }
+  .opt .txt { flex: 1; min-width: 220px; }
+  .opt .txt b { display: block; font-size: 14px; }
+  .opt .txt > span { display: block; font-size: 13.5px; color: var(--text-3); }
+  .opt.master b { font-size: 15px; }
+  .opt.sub { padding-left: 44px; background: var(--surface-2); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 13px; font-weight: 700; color: var(--text-2); padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  th.c, td.c { text-align: center; width: 128px; }
+  td { overflow-wrap: anywhere; padding: 9px 16px; border-top: 1px solid var(--line); vertical-align: middle; }
+  tr:first-child td { border-top: 0; }
+  td .na { color: var(--text-3); }
+
+  .rules { list-style: none; margin: 0; padding: 0; }
+  .rule { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 16px 12px 10px; border-top: 1px solid var(--line); }
+  .rule:first-child { border-top: 0; }
+  .rule .grip { color: var(--text-3); cursor: grab; }
+  .rule .when { font-size: 14px; overflow-wrap: anywhere; }
+  .rule > div { min-width: 0; }
+  .rule .when q { font-family: var(--font-mono); font-size: 13px; quotes: none; background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
+  .rule .then { font-size: 13.5px; color: var(--text-2); margin-top: 2px; }
+  .box-f { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+  .box-f p { margin: 0; flex: 1; font-size: 13px; color: var(--text-3); }
+
+  .sp-logo { width: 28px; height: 28px; border-radius: 6px; background: var(--c); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .sp-logo.none { background: var(--surface-2); color: var(--text-3); border: 1px dashed var(--line-strong); }
+  .hex { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 13px; }
+  .hex i { width: 16px; height: 16px; border-radius: 4px; background: var(--c); }
+  .preview { display: flex; align-items: center; gap: 8px; }
+
+  /* radio cards */
+  .choices { display: grid; gap: 0; }
+  .choice { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 14px 16px; border-top: 1px solid var(--line); cursor: pointer; }
+  .choice:first-child { border-top: 0; }
+  .choice > input { margin: 3px 0 0; accent-color: var(--accent); width: 16px; height: 16px; }
+  .choice b { font-size: 14px; }
+  .choice .d { grid-column: 2; font-size: 13.5px; color: var(--text-3); }
+  .choice .more { grid-column: 2 / -1; display: none; margin-top: 10px; }
+  .choice.on { background: color-mix(in oklab, var(--accent) 5%, var(--surface)); }
+  .choice.on .more { display: grid; gap: 12px; }
+  .form .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .chatgpt { display: inline-flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px; border-radius: 17px; background: #0d0d0d; color: #fff; border: 0; font-weight: 700; font-size: 14px; cursor: pointer; justify-self: start; }
+  [data-theme="dark"] .chatgpt { background: #fff; color: #0d0d0d; }
+
+  .meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .meter { display: grid; gap: 4px; font-size: 13px; }
+  .meter span { color: var(--text-3); }
+  .meter b { font-family: var(--font-mono); font-weight: 500; font-size: 13px; }
+  .meter .bar { margin: 2px 0 0; }
+
+  .words { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .word { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 9px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 12.5px; }
+  .word button { border: 0; background: none; width: 18px; height: 18px; display: grid; place-items: center; cursor: pointer; color: var(--text-3); border-radius: 3px; }
+  .word button:hover { background: var(--hover); color: var(--text); }
+  .words .inp { height: 26px; width: 120px; font-size: 13px; }
+
+  .br { display: inline-flex; align-items: center; gap: 10px; }
+  .br-ico { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; flex: none; }
+  .engine { font-size: 12.5px; color: var(--text-3); }
+
+  .preset-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .preset-row:first-child { border-top: 0; }
+  .preset-row b { font-size: 14px; }
+  .preset-row .d { font-size: 13px; color: var(--text-3); margin-top: 2px; overflow-wrap: anywhere; }
+  .preset-row > div:first-child { min-width: 0; }
+  .preset-row .tags { display: flex; gap: 6px; }
+
+  [hidden] { display: none !important; }
+  @media (max-width: 1100px) {
+    .set { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .set-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+    th.c, td.c { width: 96px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"></aside>
+  <main class="main">
+    <header class="topbar"><h1>Settings</h1></header>
+    <div class="content">
+      <div class="set">
+        <nav class="set-nav" aria-label="Settings sections">
+          <a href="#accounts">Accounts</a>
+          <a href="#notifications">Notifications</a>
+          <a href="#appearance">Appearance</a>
+          <a href="#tickets">Tickets</a>
+          <a href="#actions">Quick actions</a>
+          <a href="#tracking">Timesheet</a>
+          <a href="#pots">Pots</a>
+          <a href="#ai">AI</a>
+        </nav>
+
+        <div>
+          <section class="pane" id="accounts">
+            <header><h2>Accounts</h2></header>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Jira</b><span class="mono">yourcompany.atlassian.net</span></div><span class="tag ok">Connected</span><button class="btn sm">Change</button></div>
+              <div class="opt"><div class="txt"><b>Tempo</b></div><span class="tag ok">Connected</span><button class="btn sm">Change</button></div>
+              <div class="opt"><div class="txt"><b>Google Calendar</b></div><span class="tag ok">Connected</span><button class="btn sm">Change</button></div>
+              <div class="opt"><div class="txt"><b>GitHub</b></div><button class="btn primary sm">Connect</button></div>
+            </div>
+          </section>
+
+          <section class="pane" id="notifications">
+            <header><h2>Notifications</h2></header>
+            <div class="box">
+              <div class="opt master"><div class="txt"><b>Notifications</b></div><label class="sw"><input type="checkbox" checked aria-label="Notifications"><span></span></label></div>
+              <div class="opt"><div class="txt"><b>Do not disturb</b></div><select class="sel" aria-label="Do not disturb duration"><option>1 hour</option><option>Until tomorrow</option><option>Until I turn it off</option></select><label class="sw"><input type="checkbox" aria-label="Do not disturb"><span></span></label></div>
+              <div class="opt"><div class="txt"><b>Quiet hours</b><span>Weekdays after 18:00, weekends</span></div><button class="btn sm">Edit</button><label class="sw"><input type="checkbox" checked aria-label="Quiet hours"><span></span></label></div>
+            </div>
+
+            <div class="block">
+              <h3>Events</h3>
+              <div class="box">
+                <table>
+                  <thead><tr><th></th><th class="c">Assigned to me</th><th class="c">Watching</th><th class="c">Followed Spaces</th></tr></thead>
+                  <tbody>
+                    <tr><td>Client replied</td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>Colleague replied</td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>Internal note</td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>Mentioned</td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb" checked></td></tr>
+                    <tr><td>Assigned to me</td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><span class="na">–</span></td><td class="c"><span class="na">–</span></td></tr>
+                    <tr><td>Status changed</td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><input type="checkbox" class="cb"></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>Priority raised</td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>SLA due in 30 min</td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb" checked></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                    <tr><td>New ticket</td><td class="c"><span class="na">–</span></td><td class="c"><span class="na">–</span></td><td class="c"><input type="checkbox" class="cb"></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Rules</h3>
+              <p>First match wins.</p>
+              <div class="box">
+                <ol class="rules">
+                  <li class="rule">
+                    <svg class="ico grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+                    <div><div class="when">Title contains <q>URGENT</q></div><div class="then">Notify with sound</div></div>
+                    <span class="tag danger">Ignores Do not disturb</span>
+                    <label class="sw"><input type="checkbox" checked aria-label="Enable rule"><span></span></label>
+                  </li>
+                  <li class="rule">
+                    <svg class="ico grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+                    <div><div class="when"><span class="client" style="--c:#e4572e">Halden Logistics</span> replied</div><div class="then">Notify, watching or not</div></div>
+                    <span></span>
+                    <label class="sw"><input type="checkbox" checked aria-label="Enable rule"><span></span></label>
+                  </li>
+                  <li class="rule">
+                    <svg class="ico grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+                    <div><div class="when">Reporter is <q>@marlowfinch.com</q> and priority is Highest</div><div class="then">Notify with sound</div></div>
+                    <span></span>
+                    <label class="sw"><input type="checkbox" checked aria-label="Enable rule"><span></span></label>
+                  </li>
+                  <li class="rule">
+                    <svg class="ico grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+                    <div><div class="when">Title contains <q>[Automated]</q> or <q>newsletter</q></div><div class="then">Mute</div></div>
+                    <span></span>
+                    <label class="sw"><input type="checkbox" checked aria-label="Enable rule"><span></span></label>
+                  </li>
+                </ol>
+                <div class="box-f"><p>14 muted today</p><button class="btn sm">Test</button><button class="btn primary sm">Add rule</button></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="pane" id="appearance">
+            <header><h2>Appearance</h2></header>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Theme</b></div><div class="seg" id="theme"><button data-t="light">Light</button><button data-t="dark">Dark</button><button data-t="">System</button></div></div>
+              <div class="opt">
+                <div class="txt"><b>Accent</b></div>
+                <div class="accents wide" id="app-accent">
+                  <button style="--c:#1d6b57" aria-pressed="true" title="Pine"></button>
+                  <button style="--c:#0f7c86" title="Teal"></button>
+                  <button style="--c:#2b59c3" title="Cobalt"></button>
+                  <button style="--c:#4b4fbf" title="Indigo"></button>
+                  <button style="--c:#7a3f8f" title="Plum"></button>
+                  <button style="--c:#b8325a" title="Rose"></button>
+                  <button style="--c:#c2410c" title="Orange"></button>
+                  <button style="--c:#9a6a00" title="Amber"></button>
+                  <button style="--c:#5d7a1f" title="Olive"></button>
+                  <button style="--c:#6b4b3e" title="Cocoa"></button>
+                  <button style="--c:#4a525b" title="Graphite"></button>
+                  <button class="custom" title="Custom" data-custom></button>
+                </div>
+              </div>
+            </div>
+            <div class="block">
+              <h3>Space colours</h3>
+              <div class="box">
+                <table>
+                  <thead><tr><th>Space</th><th>Colour</th><th>Source</th><th>Preview</th><th></th></tr></thead>
+                  <tbody id="spaces">
+                    <tr style="--c:#e4572e" data-logo="#e4572e,#2b2d42,#f2a65a"><td><div class="inline"><span class="sp-logo">H</span>Halden Logistics</div></td><td><span class="hex"><i></i><span>#E4572E</span></span></td><td class="muted src">Logo</td><td><div class="preview"><span class="key">HAL-482</span><span class="client">Halden Logistics</span></div></td><td><button class="btn ghost sm" data-change>Change</button></td></tr>
+                    <tr style="--c:#2e7dbd" data-logo="#2e7dbd,#9cc5e8,#1c3d5a"><td><div class="inline"><span class="sp-logo">B</span>Brightwell Foods</div></td><td><span class="hex"><i></i><span>#2E7DBD</span></span></td><td class="muted src">Logo</td><td><div class="preview"><span class="key">BRT-1043</span><span class="client">Brightwell Foods</span></div></td><td><button class="btn ghost sm" data-change>Change</button></td></tr>
+                    <tr style="--c:#5f8a2a" data-logo="#5f8a2a,#c9a227"><td><div class="inline"><span class="sp-logo">O</span>Okapi Studio</div></td><td><span class="hex"><i></i><span>#5F8A2A</span></span></td><td class="muted src">Logo</td><td><div class="preview"><span class="key">OKA-77</span><span class="client">Okapi Studio</span></div></td><td><button class="btn ghost sm" data-change>Change</button></td></tr>
+                    <tr style="--c:#b23a6f" data-logo="#111111"><td><div class="inline"><span class="sp-logo" style="background:#111">M</span>Marlow &amp; Finch</div></td><td><span class="hex"><i></i><span>#B23A6F</span></span></td><td class="src">Custom</td><td><div class="preview"><span class="key">MFC-219</span><span class="client">Marlow &amp; Finch</span></div></td><td><button class="btn ghost sm" data-change>Change</button></td></tr>
+                    <tr style="--c:#6b7480"><td><div class="inline"><span class="sp-logo none">I</span>Internal</div></td><td><span class="hex"><i></i><span>#6B7480</span></span></td><td class="muted src">None</td><td><div class="preview"><span class="key">INT-12</span><span class="client">Internal</span></div></td><td><button class="btn ghost sm" data-change>Change</button></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Tint ticket pages</b></div><label class="sw"><input type="checkbox" checked aria-label="Tint ticket pages"><span></span></label></div>
+              <div class="opt"><div class="txt"><b>Colour ticket keys</b></div><label class="sw"><input type="checkbox" checked aria-label="Colour ticket keys"><span></span></label></div>
+              <div class="opt"><div class="txt"><b>Fix low contrast</b></div><label class="sw"><input type="checkbox" checked aria-label="Fix low contrast"><span></span></label></div>
+            </div>
+          </section>
+
+          <section class="pane" id="tickets">
+            <header><h2>Tickets</h2></header>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Order</b></div><div class="seg"><button aria-pressed="true">Newest first</button><button aria-pressed="false">Oldest first</button></div></div>
+              <div class="opt"><div class="txt"><b>Messages</b></div><div class="seg"><button aria-pressed="true">Cards</button><button aria-pressed="false">Lines</button></div></div>
+              <div class="opt"><div class="txt"><b>Default reply</b></div><div class="seg"><button aria-pressed="true">Reply</button><button aria-pressed="false">Internal note</button></div></div>
+              <div class="opt"><div class="txt"><b>Show field changes</b></div><label class="sw"><input type="checkbox" checked aria-label="Show field changes"><span></span></label></div>
+              <div class="opt"><div class="txt"><b>Collapse long messages</b></div><select class="sel"><option>Over 20 lines</option><option>Over 40 lines</option><option>Never</option></select></div>
+            </div>
+          </section>
+
+          <section class="pane" id="actions">
+            <header><h2>Quick actions</h2><p>For the Send menu and pots.</p></header>
+            <div class="box">
+              <div id="preset-list"></div>
+              <div class="box-f"><p></p><button class="btn primary sm" id="new-preset">New preset</button></div>
+            </div>
+          </section>
+
+          <section class="pane" id="tracking">
+            <header><h2>Timesheet</h2></header>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Daily target</b></div><input class="inp mono" value="7h 30m" style="width:100px" aria-label="Daily target"></div>
+              <div class="opt"><div class="txt"><b>Working days</b></div><div class="seg"><button aria-pressed="true">Mon</button><button aria-pressed="true">Tue</button><button aria-pressed="true">Wed</button><button aria-pressed="true">Thu</button><button aria-pressed="true">Fri</button><button aria-pressed="false">Sat</button><button aria-pressed="false">Sun</button></div></div>
+              <div class="opt"><div class="txt"><b>Round to</b></div><select class="sel"><option>5 min</option><option>15 min</option><option>Don’t round</option></select></div>
+            </div>
+
+            <div class="block">
+              <h3>Tracking</h3>
+              <p>Stays on this computer.</p>
+              <div class="box">
+                <div class="opt"><div class="txt"><b>Mode</b></div><div class="seg" id="track-mode"><button aria-pressed="true" data-m="auto">Automatic</button><button aria-pressed="false" data-m="manual">On demand</button><button aria-pressed="false" data-m="off">Off</button></div></div>
+                <div class="opt sub" id="shortcut-row" hidden><div class="txt"><b>Shortcut</b></div><input class="inp mono" value="⌥⌘T" style="width:90px" aria-label="Shortcut"></div>
+                <div class="opt"><div class="txt"><b>Pause when idle</b></div><select class="sel"><option>5 min</option><option>10 min</option><option>15 min</option></select></div>
+                <div class="opt"><div class="txt"><b>Keep for</b></div><select class="sel"><option>30 days</option><option>7 days</option><option>90 days</option></select></div>
+              </div>
+            </div>
+
+            <div class="block">
+              <div class="group-h" style="margin-bottom:10px"><h3 style="margin:0">Apps and sites</h3><div class="seg"><button aria-pressed="true">Ignore these</button><button aria-pressed="false">Only these</button></div></div>
+              <div class="box">
+                <table>
+                  <tbody>
+                    <tr><td>YouTube</td><td class="mono">youtube.com</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>Spotify</td><td class="mono">com.spotify.client</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>Netflix</td><td class="mono">netflix.com</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>Messages</td><td class="mono">com.apple.MobileSMS</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>WhatsApp</td><td class="mono">net.whatsapp.WhatsApp</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>Banking</td><td class="mono">*.monzo.com, *.hsbc.co.uk</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                    <tr><td>Private windows</td><td class="mono">title: Private</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>
+                  </tbody>
+                </table>
+                <div class="box-f"><p></p><button class="btn primary sm">Add</button></div>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Browsers</h3>
+              <div class="box">
+                <table>
+                  <tbody>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#4285f4">G</span>Google Chrome</span></td><td><span class="tag ok">Allowed</span></td><td></td><td style="width:60px"><label class="sw"><input type="checkbox" checked aria-label="Track Chrome"><span></span></label></td></tr>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#7b61ff">A</span>Arc</span></td><td><span class="tag ok">Allowed</span></td><td></td><td><label class="sw"><input type="checkbox" checked aria-label="Track Arc"><span></span></label></td></tr>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#fb542b">B</span>Brave</span></td><td><span class="tag warn">Not allowed</span></td><td><button class="btn sm" id="ask-brave"><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>Allow</button></td><td><label class="sw"><input type="checkbox" checked aria-label="Track Brave"><span></span></label></td></tr>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#0c8c6c">E</span>Microsoft Edge</span></td><td></td><td></td><td><label class="sw"><input type="checkbox" aria-label="Track Edge"><span></span></label></td></tr>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#e66000">F</span>Firefox</span></td><td><span class="tag">Needs extension</span></td><td><button class="btn sm">Get it</button></td><td><label class="sw"><input type="checkbox" aria-label="Track Firefox"><span></span></label></td></tr>
+                    <tr><td><span class="br"><span class="br-ico" style="background:#1a8cff">S</span>Safari</span></td><td></td><td></td><td><label class="sw"><input type="checkbox" aria-label="Track Safari"><span></span></label></td></tr>
+                  </tbody>
+                </table>
+                <div class="box-f"><p></p><button class="btn sm" id="rescan"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>Rescan</button></div>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Also show</h3>
+              <div class="box">
+                <div class="opt"><div class="txt"><b>Calendar</b></div><label class="sw"><input type="checkbox" checked aria-label="Calendar"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>GitHub</b><span>Not connected</span></div><label class="sw"><input type="checkbox" disabled aria-label="GitHub"><span></span></label></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="pane" id="pots">
+            <header><h2>Pots</h2></header>
+            <div class="box">
+              <div class="opt"><div class="txt"><b>Layout</b></div><div class="seg"><button aria-pressed="false">2 × 2</button><button aria-pressed="true">2 × 3</button><button aria-pressed="false">3 × 3</button></div></div>
+              <div class="opt"><div class="txt"><b>Pots</b></div><a class="btn sm" href="#actions">Edit quick actions</a></div>
+              <div class="opt"><div class="txt"><b>If a Space can’t make a change</b></div><select class="sel"><option>Grey out the pot</option><option>Skip that change</option></select></div>
+              <div class="opt"><div class="txt"><b>If Jira needs more fields</b></div><select class="sel"><option>Ask me</option><option>Skip</option></select></div>
+            </div>
+          </section>
+
+          <section class="pane" id="ai">
+            <header><h2>AI</h2></header>
+
+            <div class="block">
+              <h3>Provider</h3>
+              <div class="box choices" data-choices>
+                <label class="choice"><input type="radio" name="prov"><b>ChatGPT</b><span></span><span class="d">Plus or Pro plan</span>
+                  <div class="more"><button class="chatgpt" type="button">Continue with ChatGPT</button></div></label>
+                <label class="choice on"><input type="radio" name="prov" checked><b>OpenCode Go</b><span class="tag ok">Connected</span><span class="d">Subscription</span>
+                  <div class="more form">
+                    <div class="row2">
+                      <div class="field"><label for="go-key">Key</label><input id="go-key" class="inp mono" type="password" value="oc_sk_xxxxxxxxxxxxxxxx"></div>
+                      <div class="field"><label for="go-model">Model</label><select id="go-model" class="sel"><option>GLM 5.3</option><option>Kimi K3</option><option>Qwen3.8 Flash</option><option>MiniMax M3</option></select></div>
+                    </div>
+                    <div class="meters">
+                      <div class="meter"><span>5 hours</span><b>12%</b><div class="bar"><span style="width:12%"></span></div></div>
+                      <div class="meter"><span>Week</span><b>31%</b><div class="bar"><span style="width:31%"></span></div></div>
+                      <div class="meter"><span>Month</span><b>18%</b><div class="bar"><span style="width:18%"></span></div></div>
+                    </div>
+                  </div></label>
+                <label class="choice"><input type="radio" name="prov"><b>OpenCode Zen</b><span></span><span class="d">Pay as you go</span>
+                  <div class="more form">
+                    <div class="row2">
+                      <div class="field"><label for="zen-key">Key</label><input id="zen-key" class="inp mono" type="password" placeholder="oc_sk_…"></div>
+                      <div class="field"><label for="zen-model">Model</label><select id="zen-model" class="sel"><option>Claude Haiku 5.5</option><option>GPT 6 Luna</option><option>Gemini 3.8 Flash</option></select></div>
+                    </div>
+                  </div></label>
+                <label class="choice"><input type="radio" name="prov"><b>Other</b><span></span><span class="d">OpenRouter, Ollama, LM Studio</span>
+                  <div class="more form">
+                    <div class="field"><label for="base">Base URL</label><input id="base" class="inp mono" value="http://localhost:11434/v1"></div>
+                    <div class="row2">
+                      <div class="field"><label for="key">Key</label><input id="key" class="inp mono" type="password"></div>
+                      <div class="field"><label for="model">Model</label><input id="model" class="inp" value="qwen3:14b"></div>
+                    </div>
+                  </div></label>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Run</h3>
+              <div class="box choices" data-choices id="run-mode">
+                <label class="choice on"><input type="radio" name="run" checked><b>When I ask</b><span></span><span class="d">Saves your allowance</span></label>
+                <label class="choice"><input type="radio" name="run"><b>Automatically</b><span></span><span class="d">Cached until the ticket changes</span>
+                  <div class="more">
+                    <div class="where-boxes">
+                      <label><input type="checkbox" class="cb" checked> Summaries</label>
+                      <label><input type="checkbox" class="cb"> Similar tickets</label>
+                      <label><input type="checkbox" class="cb" checked> Timesheet</label>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                      <div class="field"><label for="cap">Daily limit</label><select id="cap" class="sel"><option>40</option><option>20</option><option>100</option></select></div>
+                      <div class="field"><label for="age">Skip tickets idle for</label><select id="age" class="sel"><option>30 days</option><option>7 days</option><option>Never</option></select></div>
+                    </div>
+                    <span class="muted" style="font-size:13px">6 of 40 used today</span>
+                  </div></label>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Features</h3>
+              <div class="box">
+                <div class="opt"><div class="txt"><b>Summaries</b></div><select class="sel" aria-label="Show from"><option>From 8 messages</option><option>From 5 messages</option><option>From 12 messages</option></select></div>
+                <div class="opt"><div class="txt"><b>Similar tickets</b></div><select class="sel" aria-label="Search in"><option>Same Space</option><option>All Spaces</option></select></div>
+                <div class="opt"><div class="txt"><b>“Like me” tone</b><span>Learns from your last 3 replies</span></div><label class="sw"><input type="checkbox" checked aria-label="Like me tone"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Timesheet suggestions</b></div><label class="sw"><input type="checkbox" checked aria-label="Timesheet suggestions"><span></span></label></div>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Privacy</h3>
+              <p>Hidden names become placeholders, then go back in the result.</p>
+              <div class="box">
+                <div class="opt"><div class="txt"><b>Hide client and Space names</b></div><label class="sw"><input type="checkbox" checked aria-label="Hide client names"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Hide people’s names</b></div><label class="sw"><input type="checkbox" checked aria-label="Hide people"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Hide emails and phone numbers</b></div><label class="sw"><input type="checkbox" checked aria-label="Hide contact details"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Hide passwords, keys and tokens</b></div><label class="sw"><input type="checkbox" checked aria-label="Hide secrets"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Show what was sent</b></div><label class="sw"><input type="checkbox" checked aria-label="Show what was sent"><span></span></label></div>
+                <div class="opt"><div class="txt"><b>Keep results for</b></div><select class="sel"><option>7 days</option><option>1 day</option><option>30 days</option></select></div>
+              </div>
+            </div>
+
+            <div class="block">
+              <h3>Keep tickets from AI</h3>
+              <p>Tickets that mention any of these are never sent to AI and never show up in its searches. You can still turn AI on for a single ticket from its sidebar.</p>
+              <div class="box" style="padding:14px 16px">
+                <div class="words" id="words">
+                  <span class="word">password<button title="Remove">×</button></span>
+                  <span class="word">password reset<button title="Remove">×</button></span>
+                  <span class="word">credentials<button title="Remove">×</button></span>
+                  <span class="word">2FA<button title="Remove">×</button></span>
+                  <span class="word">MFA<button title="Remove">×</button></span>
+                  <span class="word">login details<button title="Remove">×</button></span>
+                  <input class="inp" placeholder="Add" aria-label="Add a word" id="add-word">
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+renderSidebar("settings");
+if (WORST) {
+  PRESETS.push({ id: "w", name: "Send, pass to QA in the Platform Reliability team and set every approver from the change advisory board", changes: [["Assignee", "Ask each time"], ["Approvers", "Same person as assignee"], ["Status", "In QA"], ["Priority", "Highest"], ["Add label", "needs-qa-before-release-window-2026-q4"], ["Reply type", "Internal note"]], where: ["send", "pots"] });
+  document.querySelector(".rules").insertAdjacentHTML("afterbegin", `<li class="rule"><svg class="ico grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+    <div><div class="when">Title contains <q>URGENT</q>, <q>P1</q>, <q>outage</q>, <q>down</q> or <q>com.halden.scanner.sync.DepotValidationException</q> and reporter is <q>@halden-logistics-group.co.uk</q></div><div class="then">Notify with sound, repeat every 5 minutes until opened</div></div>
+    <span class="tag danger">Ignores Do not disturb</span><label class="sw"><input type="checkbox" checked aria-label="Enable rule"><span></span></label></li>`);
+  const words = document.getElementById("add-word");
+  ["one-time code", "recovery codes", "API key", "secret", "token", "SSH key", "private key", "VPN", "bank details", "sort code", "IBAN", "passport", "NI number", "date of birth", "home address", "medical", "payroll", "salary", "disciplinary", "grievance", "pw", "passwd", "PIN"].forEach((w) => words.insertAdjacentHTML("beforebegin", `<span class="word">${w}<button title="Remove">×</button></span>`));
+  const sp = document.querySelector("#spaces tr:nth-child(2)");
+  sp.querySelector(".inline").lastChild.textContent = "Brightwell Foods International Holdings (EMEA) Limited";
+  sp.querySelector(".client").textContent = "Brightwell Foods International Holdings (EMEA) Limited";
+  document.querySelector("#tracking table tbody").insertAdjacentHTML("beforeend", '<tr><td>Internal HR and payroll systems for every region</td><td class="mono">*.workday.com, *.bamboohr.com, payroll.internal.halden-logistics-group.co.uk</td><td style="text-align:right"><button class="btn ghost sm">Remove</button></td></tr>');
+  const meters = document.querySelectorAll(".meter");
+  meters[0].querySelector("b").textContent = "100% · resets 18:40";
+  meters[0].querySelector(".bar").classList.add("over");
+  meters[0].querySelector(".bar span").style.width = "100%";
+  meters[1].querySelector("b").textContent = "94%";
+  meters[1].querySelector(".bar span").style.width = "94%";
+  document.querySelector(".choice.on .tag").outerHTML = '<span class="tag warn">Limit reached</span>';
+}
+const panes = [...document.querySelectorAll(".pane")];
+const links = [...document.querySelectorAll(".set-nav a")];
+function show() {
+  let id = (location.hash || "#notifications").slice(1);
+  if (id === "privacy") id = "ai";
+  panes.forEach((p) => p.classList.toggle("on", p.id === id));
+  links.forEach((a) => { if (a.getAttribute("href") === "#" + id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  document.querySelector(".content").scrollTop = 0;
+}
+addEventListener("hashchange", show);
+show();
+
+// Theme
+const theme = document.getElementById("theme");
+const syncTheme = () => {
+  const t = localStorage.getItem("quay-theme") || "";
+  theme.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === t ? "true" : "false"));
+};
+theme.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.t) { localStorage.setItem("quay-theme", b.dataset.t); document.documentElement.dataset.theme = b.dataset.t; }
+  else { localStorage.removeItem("quay-theme"); document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }
+  syncTheme();
+});
+syncTheme();
+
+// Segmented controls (working days allow several)
+document.querySelectorAll(".seg:not(#theme)").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(b.textContent)) return b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  if (b.dataset.m) document.getElementById("shortcut-row").hidden = b.dataset.m !== "manual";
+}));
+
+// Radio cards
+document.querySelectorAll("[data-choices]").forEach((g) => g.addEventListener("change", () => {
+  g.querySelectorAll(".choice").forEach((c) => c.classList.toggle("on", c.querySelector(":scope > input").checked));
+}));
+
+// App accent, with a custom colour
+const accents = document.getElementById("app-accent");
+function setAccent(c) {
+  const root = document.documentElement.style;
+  root.setProperty("--accent", c);
+  root.setProperty("--accent-hover", `color-mix(in oklab, ${c} 85%, black)`);
+  root.setProperty("--accent-soft", `color-mix(in oklab, ${c} 16%, var(--surface))`);
+  root.setProperty("--accent-ink", `color-mix(in oklab, ${c} 75%, var(--text))`);
+}
+accents.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const select = () => { accents.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); setAccent(getComputedStyle(b).getPropertyValue("--c").trim()); };
+  if (!("custom" in b.dataset)) return select();
+  const cur = accents.querySelector('[aria-pressed="true"]');
+  openColourPicker({ anchor: b, value: getComputedStyle(cur).getPropertyValue("--c").trim(), onPick: (c) => {
+    b.classList.remove("custom"); b.style.setProperty("--c", c); b.title = c; delete b.dataset.custom; select();
+  } });
+});
+
+// Space colours
+document.getElementById("spaces").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-change]");
+  if (!btn) return;
+  const tr = btn.closest("tr");
+  openColourPicker({
+    anchor: btn, value: getComputedStyle(tr).getPropertyValue("--c").trim(),
+    logo: tr.dataset.logo ? tr.dataset.logo.split(",") : null,
+    onPick: (c) => { tr.style.setProperty("--c", c); tr.querySelector(".hex span").textContent = c.toUpperCase(); tr.querySelector(".src").innerHTML = 'Custom <button class="linkbtn">Reset</button>'; tr.querySelector(".src").classList.remove("muted"); },
+  });
+});
+
+// Quick actions
+function renderPresets() {
+  document.getElementById("preset-list").innerHTML = PRESETS.map((p, i) => `
+    <div class="preset-row">
+      <div><b>${esc(p.name)}</b><div class="d">${esc(describePreset(p))}</div></div>
+      <div class="tags">${p.where.includes("send") ? '<span class="tag">Send</span>' : ""}${p.where.includes("pots") ? '<span class="tag">Pot</span>' : ""}</div>
+      <button class="btn sm" data-edit="${i}">Edit</button>
+    </div>`).join("");
+}
+renderPresets();
+document.getElementById("preset-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-edit]");
+  if (b) openPresetModal(PRESETS[+b.dataset.edit], (name) => { PRESETS[+b.dataset.edit].name = name; renderPresets(); });
+});
+document.getElementById("new-preset").addEventListener("click", () => openPresetModal(null, (name) => { PRESETS.push({ name, changes: [["Status", "Waiting for customer"]], where: ["send"] }); renderPresets(); }));
+
+// Browsers
+document.getElementById("ask-brave").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  busy(b, 1200, () => { b.closest("tr").children[1].innerHTML = '<span class="tag ok">Allowed</span>'; b.remove(); });
+});
+document.getElementById("rescan").addEventListener("click", (e) => busy(e.currentTarget, 1000, () => toast("Nothing new")));
+
+// Blocked words
+contentSwitch();
+document.getElementById("words").addEventListener("click", (e) => { if (e.target.closest(".word button")) e.target.closest(".word").remove(); });
+document.getElementById("add-word").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.value.trim()) return;
+  e.target.insertAdjacentHTML("beforebegin", `<span class="word">${esc(e.target.value.trim())}<button title="Remove">×</button></span>`);
+  e.target.value = "";
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+/* Settings › Appearance: Space colour table and picker extras. */
+
+.ap-spaces-block { display: grid; gap: 12px; }
+.ap-box { overflow: hidden; min-height: 240px; }
+.ap-loading {
+  min-height: 200px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: var(--text-3); font-size: 13.5px;
+}
+.ap-error { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* Fixed layout: the Space column takes what's left and long names truncate. */
+.ap-spaces { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+.ap-spaces .w-colour { width: 116px; }
+.ap-spaces .w-source { width: 100px; }
+.ap-spaces .w-preview { width: 220px; }
+.ap-spaces .w-actions { width: 84px; }
+.ap-spaces th:first-child, .ap-spaces td:first-child { padding-left: 16px; }
+.ap-spaces th:last-child, .ap-spaces td:last-child { padding-right: 16px; }
+.ap-spaces th {
+  text-align: left; font-size: 13px; font-weight: 700; color: var(--text-2);
+  padding: 10px 12px; border-bottom: 1px solid var(--line);
+}
+.ap-spaces td { padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+.ap-spaces tbody tr:first-child td { border-top: 0; }
+.ap-spaces .ap-space { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ap-spaces .ap-space-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-accents { flex-wrap: wrap; justify-content: flex-end; }
+/* Compact row of toned samples for the default emoji skin tone. */
+.ap-skin-tones { flex: none; flex-wrap: nowrap; }
+.ap-skin-tones button { padding: 0 5px; min-width: 28px; font-size: 15px; line-height: 1; }
+.ap-skin-tones button span {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  line-height: 1;
+}
+.ap-spaces .ap-src { white-space: nowrap; }
+.ap-spaces .ap-actions { white-space: nowrap; text-align: right; }
+.ap-spaces .preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ap-spaces .preview .client { min-width: 0; max-width: none; flex: 0 1 auto; }
+/* The swatch and hex code open the picker. */
+.ap-spaces .hex {
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 13px;
+  border: 1px solid transparent; background: transparent; color: var(--text); border-radius: var(--r-sm);
+  padding: 3px 7px; margin-left: -8px; cursor: pointer;
+}
+.ap-spaces .hex:hover:not(:disabled) { background: var(--hover); border-color: var(--line); }
+.ap-spaces .hex:disabled { opacity: .6; cursor: default; }
+.ap-spaces .hex i { width: 16px; height: 16px; border-radius: 4px; background: var(--c); }
+.ap-spaces .sp-logo {
+  width: 28px; height: 28px; border-radius: 6px; background: var(--c); color: var(--c-on, var(--on-accent));
+  display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none;
+}
+.ap-spaces .sp-logo.none { background: var(--surface-2); color: var(--text-3); border: 1px dashed var(--line-strong); }
+.cp-group { display: grid; gap: 6px; }
+.cp-error { font-size: 12.5px; color: var(--danger); }

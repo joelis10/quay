@@ -1,0 +1,89 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[workspace.dependencies]
+# internal
+quay-core = { path = "crates/quay-core" }
+quay-jira = { path = "crates/quay-jira" }
+quay-tempo = { path = "crates/quay-tempo" }
+quay-integrations = { path = "crates/quay-integrations" }
+quay-ai = { path = "crates/quay-ai" }
+quay-store = { path = "crates/quay-store" }
+quay-platform = { path = "crates/quay-platform" }
+quay-mock = { path = "crates/quay-mock" }
+
+# runtime
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+futures = "0.3"
+
+# data
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+regex = "1"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+url = "2.5"
+idna = "1"
+uuid = { version = "1.29", features = ["v4", "serde"] }
+sha2 = "0.11"
+
+# storage and secrets
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+keyring = "4.2"
+secrecy = "0.10"
+moka = { version = "0.12", features = ["future"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+
+# http
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "gzip", "query", "http2", "charset", "system-proxy", "stream"] }
+base64 = "0.22"
+axum = "0.8"
+
+# contract
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+specta-typescript = "0.0.16"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+tauri-plugin-opener = "2.7"
+tauri-plugin-dialog = "=2.9.0"
+tauri-plugin-global-shortcut = "2.4.1"
+
+# diagnostics
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# tests
+dhat = "0.3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+undocumented_unsafe_blocks = "deny"
+large_futures = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+# Unwinding stays on so the supervisor can catch a panicking background task without killing the app.
+
+[profile.dev.package."*"]
+opt-level = 1

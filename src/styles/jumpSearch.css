@@ -1,0 +1,100 @@
+/* Sidebar jump results. Floating surface tokens, flat rows, no stripes. */
+
+.jump-panel {
+  width: min(504px, calc(100vw - 16px));
+  max-height: min(420px, calc(100vh - 110px));
+  margin-top: 6px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+}
+
+.jump-group + .jump-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.jump-group-title {
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.jump-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.jump-opt:hover { background: var(--hover); }
+.jump-opt.active { background: var(--selected); }
+
+.jump-open-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.jump-open-label .key { color: var(--text); font-size: 13px; }
+
+.jump-key { flex: none; min-width: 68px; font-size: 12.5px; }
+.jump-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jump-status {
+  flex: none;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.jump-opt.space { height: 34px; }
+.jump-lead { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+.jump-lead .swatch { margin: 0; width: 10px; height: 10px; }
+.jump-space-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--c);
+  color: var(--c-on, var(--on-accent));
+  font-weight: 700;
+  font-size: 10.5px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.jump-space-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jump-empty {
+  padding: 12px 10px;
+  color: var(--text-3);
+  font-size: 13px;
+}

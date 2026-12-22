@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support desk · Quay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=14">
+<script src="app.js?v=14"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"></aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h1 id="dash-name">Support desk</h1>
+      <span class="sub v">12s ago</span>
+      <div class="spacer"></div>
+      <button class="btn ghost e" id="add-panel-e"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add panel</button>
+      <button class="btn e" id="edit-cancel">Cancel</button>
+      <button class="btn primary e" id="edit-done">Done</button>
+      <button class="btn ghost v" id="edit-layout"><svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M10 4.5v15M10 12h10.5"/></svg><span class="lbl">Edit</span></button>
+      <button class="btn ghost v" id="add-panel"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Add panel</span></button>
+      <button class="btn ghost v" data-dnd aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z"/></svg><span></span></button>
+      <button class="btn ghost icon bell v" data-bell title="Notifications"><svg class="ico" viewBox="0 0 24 24"><path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span class="dot">3</span></button>
+      <div class="pop notif-pop" role="dialog" aria-label="Notifications">
+        <header><h3>Notifications</h3><a class="btn ghost sm" href="settings.html">Rules</a></header>
+        <ol>
+          <li><span class="av lg">MD</span><div><p><b>Mark Daley</b> replied on <span class="key" style="--c:#e4572e">HAL-482</span> URGENT: Pallet scanner sync failing at Leeds depot</p><time>6 min ago</time></div></li>
+          <li><span class="av lg">EV</span><div><p><b>Elena Varga</b> replied on <span class="key" style="--c:#b23a6f">MFC-219</span> URGENT: Checkout returns 502 for EU customers</p><time>19 min ago</time></div></li>
+          <li><span class="av lg">TB</span><div><p><b>Tom Brennan</b> replied on <span class="key" style="--c:#2e7dbd">BRT-1043</span> Recipe import drops allergen fields on save</p><time>24 min ago</time></div></li>
+        </ol>
+        <footer><span>14 muted today</span></footer>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="dash">
+
+        <section class="panel span-8 rows-2" style="--pc:#e4572e" aria-labelledby="p1">
+          <div class="panel-h">
+            <h2 id="p1">Client replied, I'm watching</h2>
+            <span class="n" id="p1-n">8</span>
+            <div class="panel-tools">
+              <button class="btn ghost sm" id="open-filters"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/></svg>Filters</button>
+              <button class="btn ghost icon sm" title="Panel options"><svg class="ico" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg></button>
+            </div>
+          </div>
+          <div class="chips">
+            <span class="chip">Watching <b>me</b></span>
+            <span class="chip">Last public reply <b>client</b></span>
+            <span class="chip">Status category <b>not Done</b></span>
+            <span class="chip prio">Title “URGENT” <b>first</b></span>
+          </div>
+          <ul class="rows" id="replied"></ul>
+        </section>
+
+        <section class="panel span-4" style="--pc:#1d6b57" aria-labelledby="p2">
+          <div class="panel-h">
+            <h2 id="p2">Today in Tempo</h2>
+            <div class="panel-tools"><a class="btn ghost sm" href="timesheet.html">Timesheet</a></div>
+          </div>
+          <div class="tempo-body">
+            <div class="tempo-sum"><strong>5h 45m</strong><span>/ 7h 30m</span></div>
+            <div class="bar"><span style="width:76.7%"></span></div>
+            <ol class="wl-list">
+              <li><span class="when">08:30–10:15</span><span class="key" style="--c:#e4572e">HAL-479</span><span class="what">Driver app route cache</span><span class="dur">1h 45m</span></li>
+              <li><span class="when">10:30–11:00</span><span class="key" style="--c:#6b7480">INT-12</span><span class="what">Daily standup</span><span class="dur">30m</span></li>
+              <li><span class="when">11:00–12:40</span><span class="key" style="--c:#2e7dbd">BRT-1039</span><span class="what">Invoice PDF footer</span><span class="dur">1h 40m</span></li>
+              <li><span class="when">13:15–14:10</span><span class="key" style="--c:#5f8a2a">OKA-74</span><span class="what">Webhook retry backoff</span><span class="dur">55m</span></li>
+              <li><span class="when">14:10–15:05</span><span class="key" style="--c:#b23a6f">MFC-214</span><span class="what">Gift card refund balance</span><span class="dur">55m</span></li>
+            </ol>
+            <div class="gap-note"><p><b>1h 47m</b> unlogged since 15:05</p><a class="btn sm" href="timesheet.html">Fill</a></div>
+          </div>
+        </section>
+
+        <section class="panel span-4" style="--pc:#8a6d3b" aria-labelledby="p3">
+          <div class="panel-h">
+            <h2 id="p3">New and unassigned</h2>
+            <span class="n">4</span>
+            <div class="panel-tools"><button class="btn ghost sm"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/></svg>Filters</button></div>
+          </div>
+          <ul class="rows compact" id="unassigned"></ul>
+        </section>
+
+        <section class="panel span-8 m-6" style="--pc:#5d6671" aria-labelledby="p4">
+          <div class="panel-h">
+            <h2 id="p4">Waiting on client for 3+ days</h2>
+            <span class="n">4</span>
+            <div class="panel-tools"><button class="btn ghost sm"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/></svg>Filters</button></div>
+          </div>
+          <ul class="rows" id="waiting"></ul>
+        </section>
+
+        <section class="panel span-4" style="--pc:#c48a1c" aria-labelledby="p5">
+          <div class="panel-h">
+            <h2 id="p5">Notes</h2>
+            <div class="panel-tools"><button class="btn ghost sm">Edit</button></div>
+          </div>
+          <div class="notes">
+            <p>Halden go-live is Thursday. Freeze scanner config after 17:00 Wednesday.</p>
+            <ul>
+              <li>Ask Priya about the allergen schema change before replying on <span class="key" style="--c:#2e7dbd">BRT-1043</span></li>
+              <li>Okapi contractor access needs sign-off from Dami</li>
+              <li>Chase Marlow &amp; Finch for their refund export</li>
+            </ul>
+          </div>
+        </section>
+
+        <button class="add-tile" id="add-tile"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add panel</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="menu add-menu" id="add-menu" role="menu">
+  <div class="mh">Add panel</div>
+  <button data-t="list">Ticket list<small>Any filter or JQL</small></button>
+  <button data-t="today">Today in Tempo</button>
+  <button data-t="week">Week in Tempo</button>
+  <button data-t="cal">Calendar</button>
+  <button data-t="notes">Notes</button>
+</div>
+
+<!-- Pots: shown while a ticket is being dragged -->
+<div class="pots" id="pots" aria-hidden="true">
+  <div class="pots-head">
+    <h2>Drop to update</h2>
+    <span class="carry" id="carry"></span>
+    <span class="layout"><u>Edit pots</u></span>
+  </div>
+  <div class="pots-grid">
+    <div class="pot" data-pot="ready" data-block="OKA" data-msg="moved to <b>Ready</b> and assigned to <b>John Ahern</b>" data-status="Ready" data-sc="#2f9a5c" data-av="JA">
+      <h3>Ready for John</h3>
+      <ul><li>Status: <b>Ready</b></li><li>Assignee: <b>John Ahern</b></li></ul>
+      <span class="why" hidden>No Ready status in Okapi</span>
+    </div>
+    <div class="pot" data-pot="mine" data-msg="assigned to <b>you</b> and moved to <b>In progress</b>" data-status="In progress" data-sc="#2e6fd1" data-av="ME">
+      <h3>I’ll take it</h3>
+      <ul><li>Assignee: <b>Me</b></li><li>Status: <b>In progress</b></li></ul>
+    </div>
+    <div class="pot" data-pot="wait" data-msg="moved to <b>Waiting for customer</b>" data-status="Waiting for customer" data-sc="#7a8aa3">
+      <h3>Waiting for client</h3>
+      <ul><li>Status: <b>Waiting for customer</b></li></ul>
+    </div>
+    <div class="pot" data-pot="tier2" data-msg="escalated to <b>Priya Nair</b> with priority <b>High</b>" data-status="Escalated" data-sc="#c2410c" data-av="PN">
+      <h3>Escalate to tier 2</h3>
+      <ul><li>Priority: <b>High</b></li><li>Assignee: <b>Priya Nair</b></li><li>Label + <b>tier-2</b></li></ul>
+    </div>
+    <div class="pot" data-pot="qa" data-msg="passed to <b>Sam O'Neill</b> for QA" data-status="In QA" data-sc="#7a4fc2" data-av="SO">
+      <h3>Pass to QA</h3>
+      <ul><li>Assignee and Approver: <b>pick</b></li><li>Status: <b>In QA</b></li></ul>
+    </div>
+    <div class="pot" data-pot="dup" data-msg="closed as a <b>Duplicate</b> of HAL-317" data-status="Closed" data-sc="#808a94">
+      <h3>Close as duplicate</h3>
+      <ul><li>Resolution: <b>Duplicate</b></li><li>Original: <b>pick</b></li></ul>
+    </div>
+  </div>
+  <p class="pots-foot"><kbd>Esc</kbd> to cancel</p>
+</div>
+
+<!-- Panel filter editor -->
+<dialog id="filters">
+  <div class="dlg-h"><h2>Edit panel</h2></div>
+  <div class="dlg-b">
+    <div class="inline" style="gap:16px;align-items:end">
+      <div class="field" style="flex:1"><label for="ptitle">Title</label><input id="ptitle" class="inp" value="Client replied, I'm watching"></div>
+      <div class="field"><label>Accent</label>
+        <div class="accents wide">
+          <button style="--c:#e4572e" aria-pressed="true" title="Halden orange"></button>
+          <button style="--c:#d39012" title="Amber"></button>
+          <button style="--c:#5f8a2a" title="Olive"></button>
+          <button style="--c:#1d6b57" title="Pine"></button>
+          <button style="--c:#0f7c86" title="Teal"></button>
+          <button style="--c:#2b59c3" title="Cobalt"></button>
+          <button style="--c:#7a3f8f" title="Plum"></button>
+          <button style="--c:#b8325a" title="Rose"></button>
+          <button style="--c:#4a525b" title="Graphite"></button>
+          <button class="custom" title="Custom colour" data-custom></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="group-h"><span>Start from</span></div>
+      <div class="inline">
+        <div class="seg"><button aria-pressed="false">Spaces</button><button aria-pressed="false">Saved filter</button><button aria-pressed="true">JQL</button></div>
+      </div>
+      <textarea class="inp mono" rows="2">project in (HAL, BRT, OKA, MFC) AND watcher = currentUser() AND statusCategory != Done</textarea>
+    </div>
+
+    <div class="field">
+      <div class="group-h"><span>Match <select class="sel" style="height:28px;font-size:13.5px"><option>all</option><option>any</option></select></span></div>
+      <div class="cond-list">
+        <div class="cond">
+          <select class="sel"><option>Last public reply</option></select>
+          <select class="sel"><option>is from</option><option>is not from</option></select>
+          <select class="sel"><option>Client</option><option>My team</option><option>Me</option></select>
+          <button class="btn ghost icon" title="Remove"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+        </div>
+        <div class="cond">
+          <select class="sel"><option>Updated</option></select>
+          <select class="sel"><option>within the last</option></select>
+          <input class="inp" value="14 days">
+          <button class="btn ghost icon" title="Remove"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+        </div>
+        <div class="cond">
+          <select class="sel"><option>Space</option></select>
+          <select class="sel"><option>is not</option></select>
+          <input class="inp" value="Internal">
+          <button class="btn ghost icon" title="Remove"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+        </div>
+        <button class="add-link"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add condition</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="group-h"><span>Title rules</span></div>
+      <div class="cond-list">
+        <div class="cond title-rule">
+          <select class="sel"><option>Prioritise</option><option>Only show</option><option>Exclude</option></select>
+          <select class="sel"><option>contains</option><option>starts with</option><option>matches regex</option></select>
+          <input class="inp" value="URGENT">
+          <button class="btn ghost icon" title="Remove"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+        </div>
+        <div class="cond title-rule">
+          <select class="sel"><option>Exclude</option><option>Prioritise</option><option>Only show</option></select>
+          <select class="sel"><option>contains</option></select>
+          <input class="inp" value="[Automated]">
+          <button class="btn ghost icon" title="Remove"><svg class="ico" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+        </div>
+        <button class="add-link"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add title rule</button>
+      </div>
+    </div>
+
+    <div class="inline" style="gap:16px">
+      <div class="field" style="flex:1"><label for="sort">Sort</label><select id="sort" class="sel"><option>Latest client reply</option><option>Oldest first</option><option>SLA</option></select></div>
+      <div class="field" style="flex:1"><label for="cols">Show</label><select id="cols" class="sel"><option>Key, title, client, status, assignee</option></select></div>
+    </div>
+  </div>
+  <div class="dlg-f">
+    <p>8 matches</p>
+    <button class="btn" id="cancel-filters">Cancel</button>
+    <button class="btn primary" id="save-filters">Save panel</button>
+  </div>
+</dialog>
+
+<script>
+renderSidebar("dash-support");
+wireTopbar();
+
+const CL = {
+  HAL: { c: "#e4572e", name: "Halden Logistics" },
+  BRT: { c: "#2e7dbd", name: "Brightwell Foods" },
+  OKA: { c: "#5f8a2a", name: "Okapi Studio" },
+  MFC: { c: "#b23a6f", name: "Marlow & Finch" },
+};
+const ST = {
+  wait: ["Waiting for support", "#d39012"],
+  prog: ["In progress", "#2e6fd1"],
+  cust: ["Waiting for customer", "#7a8aa3"],
+  new: ["New", "#808a94"],
+};
+
+const replied = [
+  { k: "HAL-482", t: "URGENT: Pallet scanner sync failing at Leeds depot", s: "wait", who: "Mark Daley", age: "6m", av: "ME", prio: 1 },
+  { k: "MFC-219", t: "Urgent: checkout returns 502 for EU customers", s: "wait", who: "Elena Varga", age: "19m", av: "SO", prio: 1 },
+  { k: "BRT-1043", t: "Recipe import drops allergen fields on save", s: "wait", who: "Tom Brennan", age: "24m", av: "ME" },
+  { k: "OKA-77", t: "Can we get staging access for the new contractor?", s: "wait", who: "Dami Ade", age: "1h", av: "PN" },
+  { k: "HAL-479", t: "Driver app shows yesterday's routes after midnight", s: "prog", who: "Mark Daley", age: "2h", av: "ME" },
+  { k: "BRT-1039", t: "Invoice PDF footer overlaps the totals on page 2", s: "wait", who: "Aoife Kelly", age: "3h", av: "JA" },
+  { k: "MFC-214", t: "Gift card balance not refreshing after a partial refund", s: "prog", who: "Elena Varga", age: "5h", av: "ME" },
+  { k: "OKA-74", t: "Webhook retries are flooding our Slack channel", s: "wait", who: "Dami Ade", age: "1d", av: "SO" },
+];
+const unassigned = [
+  { k: "HAL-484", t: "Proof of delivery photos missing on two routes", who: "Mark Daley", age: "12m" },
+  { k: "BRT-1045", t: "Add oat milk variants to the Christmas menu", who: "Tom Brennan", age: "48m" },
+  { k: "OKA-78", t: "SSL certificate expiring on the asset CDN", who: "Dami Ade", age: "2h" },
+  { k: "MFC-221", t: "Loyalty points shown twice in the order email", who: "Elena Varga", age: "4h" },
+];
+const waiting = [
+  { k: "BRT-1031", t: "Need sample CSV for the supplier price import", s: "cust", who: "You asked Aoife Kelly", age: "6d", av: "ME" },
+  { k: "HAL-466", t: "Confirm which depots should get the new label printer", s: "cust", who: "You asked Mark Daley", age: "5d", av: "ME" },
+  { k: "MFC-208", t: "Screenshots of the broken size guide on iPad", s: "cust", who: "Sam asked Elena Varga", age: "4d", av: "SO" },
+  { k: "OKA-69", t: "Which Slack workspace should the alerts go to?", s: "cust", who: "Priya asked Dami Ade", age: "3d", av: "PN" },
+];
+
+function row(it, compact) {
+  const p = it.k.split("-")[0];
+  const cl = CL[p];
+  const st = ST[it.s] || ST.new;
+  const av = it.av === "ME" ? '<span class="av me" title="You">ME</span>' : it.av ? `<span class="av" title="${it.av}">${it.av}</span>` : '<span class="av empty" title="Unassigned"></span>';
+  const sub = `<span class="client" style="--c:${cl.c}">${esc(cl.name)}</span><span class="who">${esc(it.who)}</span>`;
+  if (compact) {
+    return `<li class="row" draggable="true" data-key="${it.k}" style="--c:${cl.c}">
+      <span class="key">${it.k}</span>
+      <span class="t"><span class="title">${esc(it.t)}</span><span class="sub">${sub}</span></span>
+      <span class="age">${it.age}</span></li>`;
+  }
+  return `<li class="row${it.prio ? " prio" : ""}" draggable="true" data-key="${it.k}" style="--c:${cl.c}">
+    <span class="key">${it.k}</span>
+    <span class="t"><span class="title">${esc(it.t)}</span><span class="sub">${sub}<span>·</span><span class="num">${it.age} ago</span></span></span>
+    <span class="status" style="--sc:${st[1]}">${st[0]}</span>
+    ${av}</li>`;
+}
+if (WORST) {
+  CL.BRT.name = "Brightwell Foods International Holdings (EMEA) Limited";
+  ST.vendor = ["Waiting for third-party vendor response", "#7a8aa3"];
+  replied.unshift(
+    { k: "BRT-10482", t: "URGENT URGENT: Recipe import fails for every supplier when the allergen matrix contains more than 255 columns, see attached spreadsheet and the 40 screenshots from this morning", s: "vendor", who: "Maximiliana Featherstonehaugh-Worthington", age: "11mo", av: "ME", prio: 1 },
+    { k: "HAL-99871", t: "com.halden.scanner.sync.DepotValidationException:INVALID_DEPOT_CODE_LEEDS_0042_AFTER_FIRMWARE_UPGRADE_v3.14.159", s: "wait", who: "noreply-automated-alerts@halden-logistics-group.co.uk", age: "3m", av: "" },
+  );
+  unassigned.unshift({ k: "BRT-10490", t: "Supercalifragilisticexpialidociousallergenmatrixexportfailureonbatchnumber000000000042", who: "Maximiliana Featherstonehaugh-Worthington", age: "11mo" });
+  waiting.length = 0;
+  document.getElementById("p1").textContent = "Client replied in the last 14 days, I'm watching, not internal, not automated, priority High or above";
+  document.getElementById("p1-n").textContent = "1,284";
+  document.querySelector('[aria-labelledby="p1"] .chips').innerHTML = ["Watching <b>me</b>", "Last public reply <b>client</b>", "Status category <b>not Done</b>", "Updated <b>14 days</b>", "Space <b>not Internal, not Sandbox, not Okapi Studio Archive 2019–2023</b>", "Priority <b>High, Highest</b>", "Reporter <b>not noreply@*</b>"].map((c) => `<span class="chip">${c}</span>`).join("") + '<span class="chip prio">Title “URGENT” <b>first</b></span><span class="chip prio">Title “P1” <b>first</b></span>';
+  document.querySelector('[aria-labelledby="p4"] .n').textContent = "0";
+  document.querySelector(".dot").textContent = "99+";
+  document.querySelector(".notif-pop ol").insertAdjacentHTML("afterbegin", '<li><span class="av lg">MF</span><div><p><b>Maximiliana Featherstonehaugh-Worthington</b> replied on <span class="key" style="--c:#2e7dbd">BRT-10482</span> URGENT URGENT: Recipe import fails for every supplier when the allergen matrix contains more than 255 columns, see attached spreadsheet</p><time>1 min ago</time></div></li>');
+  // Tempo: over target, lots of entries
+  const tb = document.querySelector(".tempo-body");
+  tb.querySelector(".tempo-sum").innerHTML = "<strong>11h 05m</strong><span>/ 7h 30m</span>";
+  tb.querySelector(".bar").classList.add("over");
+  tb.querySelector(".bar span").style.width = "100%";
+  const extra = ["07:02–07:40|INT-1|Inbox triage before standup and handover from the night shift|38m", "15:05–16:52|HAL-482|Pallet scanner sync|1h 47m", "17:00–18:30|BRT-10482|Allergen matrix import, call with the supplier's integration team|1h 30m", "19:10–20:45|OKA-74|Webhook retry backoff|1h 35m", "21:00–21:05|INT-9|Expenses|5m", "21:05–21:20|HAL-466|Label printers|15m", "21:20–21:31|MFC-219|Checkout 502|11m"];
+  const wl = tb.querySelector(".wl-list");
+  extra.forEach((e) => { const [w, k, d, t] = e.split("|"); wl.insertAdjacentHTML("beforeend", `<li><span class="when">${w}</span><span class="key" style="--c:#6b7480">${k}</span><span class="what">${d}</span><span class="dur">${t}</span></li>`); });
+  [...wl.children].slice(5).forEach((li) => (li.hidden = true));
+  wl.insertAdjacentHTML("afterend", '<button class="more-row" style="border-radius:0;margin:0 -16px;width:calc(100% + 32px)">7 more</button>');
+  tb.querySelector(".gap-note").remove();
+  document.querySelector(".notes p").innerHTML = "Runbook: https://halden-logistics.atlassian.net/wiki/spaces/SUPPORT/pages/2147483647/Scanner+sync+INVALID_DEPOT+trailing+whitespace+in+depot_code+field+after+firmware+upgrade";
+  document.getElementById("dash-name").textContent = "Support desk for Halden, Brightwell, Okapi, Marlow & Finch and everything else";
+  document.querySelectorAll(".pot h3")[0].textContent = "Ready for John Ahern-Featherstonehaugh in the Platform Reliability team";
+  document.querySelectorAll(".pot ul")[0].insertAdjacentHTML("beforeend", "<li>Label + <b>needs-qa-before-release-window</b></li><li>Priority: <b>Highest</b></li><li>Approvers: <b>John, Priya, Sam, Aisha</b></li>");
+}
+const EMPTY = '<li class="empty-state">Nothing waiting</li>';
+document.getElementById("replied").innerHTML = replied.map((r) => row(r)).join("");
+document.getElementById("unassigned").innerHTML = unassigned.map((r) => row(r, true)).join("");
+document.getElementById("waiting").innerHTML = waiting.length ? waiting.map((r) => row(r)).join("") : EMPTY;
+document.querySelectorAll('#replied .row[data-key="HAL-482"]').forEach((r) => r.addEventListener("dblclick", () => (location.href = "ticket.html")));
+
+// ---- Pots: drag a ticket anywhere on the dashboard ----
+const pots = document.getElementById("pots");
+const carry = document.getElementById("carry");
+let dragged = null;
+
+document.addEventListener("dragstart", (e) => {
+  const r = e.target.closest && e.target.closest(".row");
+  if (!r || document.body.classList.contains("editing")) return;
+  dragged = r;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", r.dataset.key);
+  const space = r.dataset.key.split("-")[0];
+  carry.innerHTML = `<span class="key" style="--c:${CL[space].c}">${r.dataset.key}</span><span>${esc(r.querySelector(".title").textContent)}</span>`;
+  pots.querySelectorAll(".pot").forEach((p) => {
+    const off = p.dataset.block === space;
+    p.classList.toggle("off", off);
+    const why = p.querySelector(".why");
+    if (why) why.hidden = !off;
+  });
+  requestAnimationFrame(() => { r.classList.add("dragging"); pots.classList.add("on"); });
+});
+document.addEventListener("dragend", () => {
+  pots.classList.remove("on");
+  pots.querySelectorAll(".over").forEach((p) => p.classList.remove("over"));
+  if (dragged) dragged.classList.remove("dragging");
+});
+pots.addEventListener("dragover", (e) => {
+  const p = e.target.closest(".pot");
+  pots.querySelectorAll(".over").forEach((x) => x !== p && x.classList.remove("over"));
+  if (!p || p.classList.contains("off")) return;
+  e.preventDefault();
+  p.classList.add("over");
+});
+pots.addEventListener("drop", (e) => {
+  const p = e.target.closest(".pot");
+  if (!p || p.classList.contains("off") || !dragged) return;
+  e.preventDefault();
+  applyPot(dragged, p);
+});
+function applyPot(r, p) {
+  const before = r.innerHTML;
+  const st = r.querySelector(".status");
+  if (st) { st.textContent = p.dataset.status; st.style.setProperty("--sc", p.dataset.sc); }
+  if ("av" in p.dataset) {
+    const old = r.querySelector(".av");
+    if (old) old.outerHTML = p.dataset.av === "ME" ? '<span class="av me">ME</span>' : p.dataset.av ? `<span class="av">${p.dataset.av}</span>` : '<span class="av empty"></span>';
+  }
+  r.classList.remove("flash"); void r.offsetWidth; r.classList.add("flash");
+  toast(`<span class="mono">${r.dataset.key}</span> ${p.dataset.msg}`, () => { r.innerHTML = before; });
+}
+
+// demo hooks: #pots shows the overlay without dragging, #filters opens the editor
+function showStaticPots() {
+  const r = document.querySelector('[data-key="HAL-484"]');
+  carry.innerHTML = `<span class="key" style="--c:#e4572e">HAL-484</span><span>${esc(r.querySelector(".title").textContent)}</span>`;
+  pots.classList.add("on");
+  pots.querySelector('[data-pot="ready"]').classList.add("over");
+}
+const dlg = document.getElementById("filters");
+document.getElementById("cancel-filters").addEventListener("click", () => dlg.close());
+document.getElementById("save-filters").addEventListener("click", () => dlg.close());
+dlg.querySelectorAll(".accents button").forEach((b) => b.addEventListener("click", () => {
+  const pick = () => dlg.querySelectorAll(".accents button").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  if (!("custom" in b.dataset)) return pick();
+  const cur = dlg.querySelector('.accents [aria-pressed="true"]');
+  openColourPicker({ anchor: b, value: cur ? getComputedStyle(cur).getPropertyValue("--c").trim() : "#1d6b57", onPick: (c) => {
+    b.classList.remove("custom"); b.style.setProperty("--c", c); b.title = c; delete b.dataset.custom; pick();
+  } });
+}));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") pots.classList.remove("on"); });
+// ---- Dashboard editing ----
+const dash = document.querySelector(".dash");
+const GRIP = '<svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>';
+const WIDTHS = [[4, "⅓"], [6, "½"], [8, "⅔"], [12, "Full"]];
+function spanOf(p) {
+  const inline = parseInt((p.style.gridColumn || "").replace("span", ""), 10);
+  if (inline) return inline;
+  return p.classList.contains("span-8") ? 8 : p.classList.contains("span-12") ? 12 : p.classList.contains("span-6") ? 6 : 4;
+}
+function addEditBar(p) {
+  if (p.querySelector(".panel-edit")) return;
+  const h = p.querySelector(".panel-h h2");
+  const w = spanOf(p);
+  p.insertAdjacentHTML("afterbegin", `<div class="panel-edit">
+    <span class="grip" draggable="true" title="Move">${GRIP}</span>
+    <input class="pe-title" value="${esc(h ? h.textContent : "")}" aria-label="Panel title">
+    <button class="pe-accent" title="Colour"></button>
+    <div class="seg pe-w" aria-label="Width">${WIDTHS.map(([n, l]) => `<button data-w="${n}" aria-pressed="${n === w}">${l}</button>`).join("")}</div>
+    <button class="btn ghost icon sm pe-rm" title="Remove">${icon("x")}</button>
+  </div>`);
+}
+let snapshot = null;
+function startEdit() {
+  if (document.body.classList.contains("editing")) return;
+  snapshot = dash.innerHTML;
+  dash.querySelectorAll(".panel").forEach(addEditBar);
+  document.body.classList.add("editing");
+  document.getElementById("dash-name").contentEditable = "true";
+}
+function stopEdit(save) {
+  document.body.classList.remove("editing");
+  document.getElementById("dash-name").contentEditable = "false";
+  addMenu.classList.remove("on");
+  if (save) { dash.querySelectorAll(".panel-edit").forEach((n) => n.remove()); toast("Layout saved"); }
+  else if (snapshot !== null) { dash.innerHTML = snapshot; rewire(); }
+}
+function rewire() {
+  document.getElementById("add-tile").onclick = (e) => { e.stopPropagation(); openAdd(e.currentTarget); };
+  const of = document.getElementById("open-filters");
+  if (of) of.onclick = () => dlg.showModal();
+}
+document.getElementById("edit-layout").addEventListener("click", startEdit);
+document.getElementById("edit-done").addEventListener("click", () => stopEdit(true));
+document.getElementById("edit-cancel").addEventListener("click", () => stopEdit(false));
+
+// edit bar controls
+dash.addEventListener("input", (e) => {
+  if (!e.target.classList.contains("pe-title")) return;
+  const h = e.target.closest(".panel").querySelector(".panel-h h2");
+  if (h) h.textContent = e.target.value;
+});
+dash.addEventListener("click", (e) => {
+  const p = e.target.closest(".panel");
+  const wb = e.target.closest(".pe-w button");
+  if (wb) {
+    wb.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === wb ? "true" : "false"));
+    p.style.gridColumn = `span ${wb.dataset.w}`;
+    if (+wb.dataset.w !== 8) { p.classList.remove("rows-2"); p.style.gridRow = "auto"; }
+  }
+  if (e.target.closest(".pe-accent")) {
+    const btn = e.target.closest(".pe-accent");
+    openColourPicker({ anchor: btn, value: getComputedStyle(p).getPropertyValue("--pc").trim(), onPick: (c) => p.style.setProperty("--pc", c) });
+  }
+  if (e.target.closest(".pe-rm")) {
+    const next = p.nextElementSibling;
+    p.remove();
+    toast(`Removed “${esc(p.querySelector(".pe-title").value)}”`, () => dash.insertBefore(p, next));
+  }
+});
+
+// move panels by their grip
+let moving = null;
+dash.addEventListener("dragstart", (e) => {
+  const g = e.target.closest && e.target.closest(".grip");
+  if (!g) return;
+  moving = g.closest(".panel");
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", "panel");
+  e.dataTransfer.setDragImage(moving, 24, 20);
+  requestAnimationFrame(() => moving && moving.classList.add("moving"));
+});
+dash.addEventListener("dragover", (e) => {
+  if (!moving) return;
+  const t = e.target.closest(".panel, .add-tile");
+  dash.querySelectorAll(".drop-target").forEach((n) => n !== t && n.classList.remove("drop-target"));
+  if (!t || t === moving) return;
+  e.preventDefault();
+  t.classList.add("drop-target");
+});
+dash.addEventListener("drop", (e) => {
+  if (!moving) return;
+  const t = e.target.closest(".panel, .add-tile");
+  if (!t || t === moving) return;
+  e.preventDefault();
+  dash.insertBefore(moving, t);
+});
+dash.addEventListener("dragend", () => {
+  if (moving) moving.classList.remove("moving");
+  dash.querySelectorAll(".drop-target").forEach((n) => n.classList.remove("drop-target"));
+  moving = null;
+});
+
+// add panels
+const addMenu = document.getElementById("add-menu");
+function openAdd(anchor) {
+  startEdit();
+  const r = anchor.getBoundingClientRect();
+  addMenu.style.position = "fixed";
+  addMenu.style.left = Math.min(r.left, innerWidth - 290) + "px";
+  const below = r.bottom + 6;
+  addMenu.classList.add("on");
+  addMenu.style.top = (below + addMenu.offsetHeight > innerHeight ? r.top - addMenu.offsetHeight - 6 : below) + "px";
+}
+document.getElementById("add-panel").addEventListener("click", (e) => { e.stopPropagation(); openAdd(e.currentTarget); });
+document.getElementById("add-panel-e").addEventListener("click", (e) => { e.stopPropagation(); openAdd(e.currentTarget); });
+document.addEventListener("click", (e) => { if (!addMenu.contains(e.target)) addMenu.classList.remove("on"); });
+const BODIES = {
+  list: ["New ticket list", "#2b59c3", '<div class="panel-empty"><span>No filters yet</span><button class="btn sm" data-setup>Set filters</button></div>'],
+  today: ["Today in Tempo", "#1d6b57", '<div class="tempo-body"><div class="tempo-sum"><strong>5h 45m</strong><span>/ 7h 30m</span></div><div class="bar"><span style="width:76.7%"></span></div></div>'],
+  week: ["Week in Tempo", "#1d6b57", '<div class="week-bars"><div><i style="height:90px"></i>Mon</div><div><i style="height:93px"></i>Tue</div><div><i style="height:90px"></i>Wed</div><div><i class="part" style="height:69px"></i>Thu</div><div><i class="part" style="height:2px"></i>Fri</div></div><div class="week-foot"><span>This week</span><b>28h 30m / 37h 30m</b></div>'],
+  cal: ["Calendar", "#0f7c86", '<ol class="cal-list"><li><time>16:10</time><span>Brightwell weekly</span></li><li><time>Fri 10:30</time><span>Daily standup</span></li><li><time>Fri 14:00</time><span>Halden go-live check</span></li></ol>'],
+  notes: ["Notes", "#c48a1c", '<div class="notes"><textarea class="inp" rows="4" style="width:100%" placeholder="Write something"></textarea></div>'],
+};
+addMenu.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-t]");
+  if (!b) return;
+  const [title, c, body] = BODIES[b.dataset.t];
+  const p = document.createElement("section");
+  p.className = "panel span-4";
+  p.style.setProperty("--pc", c);
+  p.innerHTML = `<div class="panel-h"><h2>${title}</h2></div>${body}`;
+  dash.insertBefore(p, document.getElementById("add-tile"));
+  addEditBar(p);
+  addMenu.classList.remove("on");
+  p.scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+dash.addEventListener("click", (e) => { if (e.target.closest("[data-setup]")) dlg.showModal(); });
+rewire();
+if (location.hash === "#edit") startEdit();
+contentSwitch();
+
+if (location.hash === "#pots") showStaticPots();
+if (location.hash === "#filters") dlg.showModal();
+</script>
+</body>
+</html>

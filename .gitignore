@@ -1,0 +1,23 @@
+# build output
+/target
+/dist
+/src-tauri/gen/schemas
+node_modules
+
+# local data, logs and secrets never go in the repo
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# worktrees for parallel work
+/.worktrees
+
+.DS_Store
+
+# private working notes (kept locally, not published)
+/docs/plan.md
+/docs/acceptance/

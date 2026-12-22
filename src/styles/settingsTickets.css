@@ -1,0 +1,8 @@
+/* Settings › Tickets: Details sidebar switches. */
+
+.tb-block { display: grid; gap: 10px; scroll-margin-top: 16px; }
+.tb-block h3 { margin: 0; font-size: 15px; }
+.tb-block:focus { outline: none; }
+.tb-block:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r); }
+.tb-block .opt { padding: 11px 16px; }
+.tb-block .opt .txt { min-width: 0; }

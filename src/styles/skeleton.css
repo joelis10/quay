@@ -1,0 +1,39 @@
+/* Shared loading placeholders: bars that fade in only if loading takes a
+   moment, then a soft wave runs diagonally through them by row and column
+   (`--r`, `--col`), its crest tinted with `--space` (or the accent). Flat
+   colours only, no shimmer gradient. */
+
+.skel-show {
+  animation: skel-show .2s ease-out .1s backwards;
+}
+.skel-bar {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line-strong);
+  opacity: .35;
+  transform-origin: left center;
+  animation: skel-wave 1.25s cubic-bezier(.45, 0, .55, 1) infinite;
+  animation-delay: calc(var(--r, 0) * 48ms + var(--col, 0) * 75ms);
+}
+@keyframes skel-show { from { opacity: 0; } }
+@keyframes skel-wave {
+  0%, 70%, 100% { opacity: .35; transform: scaleX(1); background: var(--line-strong); }
+  35% {
+    opacity: .85;
+    transform: scaleX(1.03);
+    background: color-mix(in srgb, var(--space, var(--accent)) 45%, var(--line-strong));
+  }
+}
+
+/* Rows rise into place one after another as they arrive. `backwards` only
+   holds the start state during the delay, so dragging styles still win. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-show, .skel-bar { animation: none; }
+  .skel-bar { opacity: .5; }
+  .sl-row.sl-in, .row.row-in { animation: none; }
+}

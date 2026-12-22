@@ -1,0 +1,90 @@
+/* Tempo time logging band in the ticket rail. Ported from docs/design/ticket.html. */
+.rail section.tl {
+  border-top: 1px solid var(--line-strong);
+  margin: 4px -18px 0;
+  padding: 14px 18px;
+}
+.tl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; line-height: 20px; }
+.rail .tl-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  line-height: 20px;
+}
+.tl-head h2 .ico { width: 16px; height: 16px; color: var(--accent); }
+.tl-total {
+  margin-left: auto;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.tl-total b { color: var(--text); font-weight: 700; }
+.tl-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.tl-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tl-card .inp { height: 30px; font-size: 13px; background: var(--surface); }
+.tl-card .inp[aria-invalid="true"] { border-color: var(--danger); outline-color: var(--danger); }
+.tl-dur { width: 84px; flex: none; font-family: var(--font-mono); }
+.tl-quick { display: flex; gap: 4px; min-width: 0; }
+.tl-quick button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.tl-quick button:hover { background: var(--hover); }
+.tl-quick button:disabled { opacity: .55; cursor: default; }
+.tl-quick button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--line));
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.tl-day { flex: 1; min-width: 0; }
+.tl-at { width: 92px; flex: none; font-family: var(--font-mono); }
+.tl-until {
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tl-desc { width: 100%; }
+.tl-log { width: 100%; justify-content: center; height: 32px; }
+.tl-pending { height: 168px; }
+.tl-off { display: grid; gap: 8px; justify-items: start; }
+.tl-off .tl-note { margin: 0; font-size: 13px; }
+.tl-err { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tl-more { margin-top: 6px; }
+.tl-list { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12.5px; }
+.tl-list li {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid color-mix(in oklab, var(--c) 14%, var(--line));
+  align-items: baseline;
+}
+.tl-list li:first-child { border-top: 0; }
+.tl-when { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tl-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.tl-list b { font-variant-numeric: tabular-nums; }
