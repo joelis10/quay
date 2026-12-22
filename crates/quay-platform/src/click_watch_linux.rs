@@ -57,7 +57,9 @@ impl Watcher {
                 return Err(ClickWatchError::Failed(format!("couldn't query XInput: {error}")));
             }
         }
-        let version = xinput::xi_query_version(&conn, 2, 0)
+        // Ask for 2.2: from 2.1 the server delivers raw events even while
+        // another client holds a grab. The reply is the version both support.
+        let version = xinput::xi_query_version(&conn, 2, 2)
             .map_err(|error| ClickWatchError::Failed(format!("couldn't query XInput2: {error}")))?
             .reply()
             .map_err(|error| ClickWatchError::Failed(format!("couldn't read the XInput version: {error}")))?;
