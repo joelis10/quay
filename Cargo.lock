@@ -3340,6 +3340,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "futures",
+ "gdkx11",
  "gtk",
  "keyring",
  "libc",

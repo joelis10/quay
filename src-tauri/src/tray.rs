@@ -827,9 +827,26 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
         tracing::warn!("could not unhide the application: {error}");
     }
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        #[cfg(target_os = "linux")]
+        present_on_linux(&window);
         let _ = window.show();
         let _ = window.unminimize();
+        #[cfg(not(target_os = "linux"))]
         let _ = window.set_focus();
+    }
+}
+
+/// Tauri's own focus request is refused after a launch from the desktop's
+/// menu; see `quay_platform::window_focus_linux`.
+#[cfg(target_os = "linux")]
+fn present_on_linux<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    let main = window.clone();
+    let result = window.run_on_main_thread(move || match main.gtk_window() {
+        Ok(window) => quay_platform::window_focus_linux::present(&window),
+        Err(error) => tracing::warn!("could not focus the main window: {error}"),
+    });
+    if let Err(error) = result {
+        tracing::warn!("could not focus the main window: {error}");
     }
 }
 
