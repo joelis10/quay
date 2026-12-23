@@ -14,6 +14,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 url.workspace = true
 
+[dev-dependencies]
+rusqlite.workspace = true
+
 # The only crate allowed to use `unsafe`, and only inside small FFI modules
 # that opt in with `#[allow(unsafe_code)]` and document every block.
 [lints.rust]
@@ -38,7 +41,8 @@ libc = "0.2"
 futures.workspace = true
 gdkx11 = "0.19"
 gtk = { version = "0.19", features = ["v3_24"] }
-x11rb = { version = "0.13", default-features = false, features = ["screensaver", "xinput"] }
+rusqlite.workspace = true
+x11rb = { version = "0.13", default-features = false, features = ["res", "screensaver", "xinput"] }
 zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]

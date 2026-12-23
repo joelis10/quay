@@ -187,11 +187,19 @@ type TrackingSettingsStore = {
     mutate: (current: string[]) => string[],
     errorFallback?: string,
   ) => Promise<SaveOutcome>;
-  updateReadBrowserSites: (
+  updateReadSites: (
+    setting: ReadSitesSetting,
     enabled: boolean,
     errorFallback?: string,
   ) => Promise<SaveOutcome>;
 };
+
+/** Linux switches for reading browser addresses, and the command saving each. */
+const READ_SITES_COMMANDS = {
+  readBrowserSites: "setReadBrowserSites",
+  readChromiumHistory: "setReadChromiumHistory",
+} as const;
+type ReadSitesSetting = keyof typeof READ_SITES_COMMANDS;
 
 const TrackingSettingsContext = createContext<TrackingSettingsStore | null>(null);
 
@@ -292,7 +300,8 @@ function useTrackingSettingsStore(enabled = true): TrackingSettingsStore {
     return { ok: false, error };
   };
 
-  const updateReadBrowserSites = async (
+  const updateReadSites = async (
+    setting: ReadSitesSetting,
     enabled: boolean,
     errorFallback = "Couldn't save tracking settings",
   ): Promise<SaveOutcome> => {
@@ -300,8 +309,10 @@ function useTrackingSettingsStore(enabled = true): TrackingSettingsStore {
     if (!current) return { ok: false, error: errorFallback };
     const previous = current;
     const mutation = ++mutationRef.current;
-    apply({ ...current, readBrowserSites: enabled });
-    const result = await enqueueSave(() => callCommand<TrackingSettings>("setReadBrowserSites", enabled));
+    apply({ ...current, [setting]: enabled });
+    const result = await enqueueSave(() =>
+      callCommand<TrackingSettings>(READ_SITES_COMMANDS[setting], enabled),
+    );
     if (result?.status === "ok") {
       if (aliveRef.current && mutation === mutationRef.current) apply(result.data);
       return { ok: true, data: result.data };
@@ -323,7 +334,7 @@ function useTrackingSettingsStore(enabled = true): TrackingSettingsStore {
     retry,
     saveSettings,
     updateDisabledBrowsers,
-    updateReadBrowserSites,
+    updateReadSites,
   };
 }
 
@@ -953,13 +964,14 @@ function browserTagTitle(row: BrowserRow, platform: string | null, readSites: bo
     return "This browser was opened before Read sites in Firefox and Zen was turned on. Restart it to read the page address.";
   }
   if (row.capability === "sites") {
-    return platform === "linux"
-      ? "Records the site and page address through your desktop's accessibility support, as well as the window title."
-      : "Records the site and page address as well as the window title.";
+    if (platform !== "linux") return "Records the site and page address as well as the window title.";
+    return row.kind === "chromium"
+      ? "Records the site and page address from this browser's own history, as well as the window title."
+      : "Records the site and page address through your desktop's accessibility support, as well as the window title.";
   }
   if (platform === "linux") {
     if (row.kind === "chromium") {
-      return "Records the window title only. Sites can't be read in Chromium browsers on Linux yet.";
+      return "Records the window title only. Turn on Read sites in Chrome and other Chromium browsers to find the page address.";
     }
     if (row.kind === "firefox" && !readSites) {
       return "Records the window title only. Turn on Read sites in Firefox and Zen to read the address bar.";
@@ -986,7 +998,7 @@ export function BrowsersBlock() {
     saving,
     retry: retrySettings,
     updateDisabledBrowsers,
-    updateReadBrowserSites,
+    updateReadSites,
   } = useSharedTrackingSettings();
   const platform = useKnownPlatform();
   const [browsers, setBrowsers] = useState<InstalledBrowserInfo[] | null>(null);
@@ -1090,9 +1102,9 @@ export function BrowsersBlock() {
     if (!outcome.ok) setSaveError(outcome.error);
   };
 
-  const toggleReadSites = async (enabled: boolean) => {
+  const toggleReadSites = async (setting: ReadSitesSetting, enabled: boolean) => {
     setSaveError(null);
-    const outcome = await updateReadBrowserSites(enabled);
+    const outcome = await updateReadSites(setting, enabled);
     if (!aliveRef.current) return;
     if (!outcome.ok) {
       setSaveError(outcome.error);
@@ -1159,17 +1171,19 @@ export function BrowsersBlock() {
           aria-busy="true"
           aria-label="Loading browser settings"
         >
-          <div className="opt ts-read-sites-row">
-            <div className="txt ts-read-sites-skel-txt">
-              <span>
-                <SkeletonBar col={0} width="44%" />
-              </span>
-              <span>
-                <SkeletonBar col={1} width="78%" />
-              </span>
+          {[0, 1].map((row) => (
+            <div key={row} className="opt ts-read-sites-row">
+              <div className="txt ts-read-sites-skel-txt">
+                <span>
+                  <SkeletonBar col={0} width="44%" />
+                </span>
+                <span>
+                  <SkeletonBar col={1} width="78%" />
+                </span>
+              </div>
+              <span className="ts-browser-skel-switch" aria-hidden="true" />
             </div>
-            <span className="ts-browser-skel-switch" aria-hidden="true" />
-          </div>
+          ))}
         </div>
       ) : platform === "linux" ? (
         <div className="box ts-read-sites-box">
@@ -1189,7 +1203,31 @@ export function BrowsersBlock() {
                 aria-label="Read sites in Firefox and Zen"
                 checked={readSites}
                 disabled={!settings}
-                onChange={(event) => void toggleReadSites(event.target.checked)}
+                onChange={(event) => void toggleReadSites("readBrowserSites", event.target.checked)}
+              />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+          <div className="opt ts-read-sites-row">
+            <div className="txt">
+              <b>Read sites in Chrome and other Chromium browsers</b>
+              <span>
+                Quay finds the page in the browser's own history, so a site can take about 10 seconds
+                to appear.
+              </span>
+              <span>
+                Private windows are recorded without a title or site, and so is any other window until
+                you open a page in it.
+              </span>
+            </div>
+            <label className="sw">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="Read sites in Chrome and other Chromium browsers"
+                checked={settings?.readChromiumHistory ?? false}
+                disabled={!settings}
+                onChange={(event) => void toggleReadSites("readChromiumHistory", event.target.checked)}
               />
               <span aria-hidden="true" />
             </label>

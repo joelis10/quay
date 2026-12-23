@@ -30,7 +30,8 @@
 //!   ownership marker before setting it and restores it safely afterwards.
 //!   `ScreenReaderEnabled` is never read or written (mirrored to
 //!   `screen-reader-enabled`, which can start Orca), so Chromium-family
-//!   browsers stay titles-only on Linux for now. The tree search and flag
+//!   pages are looked up in the browser's history instead
+//!   (`chromium_history.rs`, its own opt-in setting). The tree search and flag
 //!   state live in `atspi_tree.rs` and `a11y_flags.rs`; the zbus adapter is
 //!   `atspi_linux.rs`. Without the setting (or disabled browser, or a
 //!   cut-short/error read, or a private window) a site is derived only when a
@@ -54,11 +55,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::Event;
+use x11rb::protocol::res::{self, ConnectionExt as ResExt};
 use x11rb::protocol::screensaver::ConnectionExt as ScreensaverExt;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as XprotoExt, EventMask, Window,
@@ -73,6 +75,7 @@ use super::{
 use crate::a11y_flags::{A11yFlagController, QUIT_RESTORE_WAIT};
 use crate::atspi_linux::BrowserReader;
 use crate::browser_read::{BrowserPollState, PollRequest};
+use crate::chromium_history::{HistoryReader, open_history_files};
 
 const POLL_FALLBACK: Duration = Duration::from_secs(1);
 const EVENT_TICK: Duration = Duration::from_millis(100);
@@ -82,6 +85,7 @@ const BACKOFF_MAX: Duration = Duration::from_secs(5);
 pub struct Watcher {
     idle: Mutex<Option<IdleConnection>>,
     read_sites: Arc<AtomicBool>,
+    read_history: Arc<AtomicBool>,
     disabled_browsers: Arc<Mutex<BTreeSet<String>>>,
     session_id: Arc<AtomicU64>,
     session_counter: AtomicU64,
@@ -115,6 +119,7 @@ impl Watcher {
         Self {
             idle: Mutex::new(None),
             read_sites: Arc::new(AtomicBool::new(false)),
+            read_history: Arc::new(AtomicBool::new(false)),
             disabled_browsers: Arc::new(Mutex::new(BTreeSet::new())),
             session_id: Arc::new(AtomicU64::new(0)),
             session_counter: AtomicU64::new(0),
@@ -135,7 +140,14 @@ impl Watcher {
         self.reconcile_flags();
     }
 
-    /// Disabled browser app ids are never passed to any AT-SPI read.
+    /// Opt-in Chromium page lookup in the browser's own history. Needs no
+    /// accessibility support, so the desktop flag is left alone.
+    pub fn set_read_chromium_history(&self, enabled: bool) {
+        self.read_history.store(enabled, Ordering::SeqCst);
+    }
+
+    /// Disabled browser app ids are never passed to any AT-SPI or history
+    /// read.
     pub fn set_disabled_browsers(&self, disabled: &[String]) {
         let set: BTreeSet<String> =
             disabled.iter().map(|id| id.trim().to_ascii_lowercase()).filter(|id| !id.is_empty()).collect();
@@ -241,14 +253,14 @@ impl Watcher {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let read_sites = self.read_sites.clone();
+        let read_history = self.read_history.clone();
         let disabled_browsers = self.disabled_browsers.clone();
         let id = self.session_counter.fetch_add(1, Ordering::SeqCst).wrapping_add(1).max(1);
         self.session_id.store(id, Ordering::SeqCst);
         self.reconcile_flags();
-        let handle = match thread::Builder::new()
-            .name("quay-activity-x11".into())
-            .spawn(move || watch_loop(handler, thread_stop, conn, root, atoms, read_sites, disabled_browsers))
-        {
+        let handle = match thread::Builder::new().name("quay-activity-x11".into()).spawn(move || {
+            watch_loop(handler, thread_stop, conn, root, atoms, read_sites, read_history, disabled_browsers)
+        }) {
             Ok(handle) => handle,
             Err(error) => {
                 self.session_id.store(0, Ordering::SeqCst);
@@ -509,6 +521,25 @@ struct BrowserSnapshotState {
     private: bool,
 }
 
+fn unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// The process behind a window as the X server sees it. A sandboxed browser
+/// (Flatpak) puts its own namespace's pid in `_NET_WM_PID`, which means
+/// nothing outside the sandbox.
+fn client_pid(conn: &RustConnection, window: Window) -> Option<i32> {
+    let spec = res::ClientIdSpec { client: window, mask: res::ClientIdMask::LOCAL_CLIENT_PID };
+    let reply = conn.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
+    let pid = *reply.ids.first()?.value.first()?;
+    i32::try_from(pid).ok().filter(|pid| *pid > 0)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn watch_loop(
     handler: EventHandler,
     stop: Arc<AtomicBool>,
@@ -516,6 +547,7 @@ fn watch_loop(
     mut root: Window,
     mut atoms: Atoms,
     read_sites: Arc<AtomicBool>,
+    read_history: Arc<AtomicBool>,
     disabled_browsers: Arc<Mutex<BTreeSet<String>>>,
 ) {
     let mut last_app: Option<AppInfo> = None;
@@ -526,6 +558,7 @@ fn watch_loop(
     let mut backoff = BACKOFF_START;
     let mut browser_reader = BrowserReader::new();
     let mut a11y_poll = BrowserPollState::default();
+    let mut history = HistoryReader::default();
 
     while !stop.load(Ordering::SeqCst) {
         let mut force_read = Instant::now() >= next_fallback;
@@ -599,6 +632,10 @@ fn watch_loop(
                             browser_reader.forget_window(old);
                         }
                         a11y_poll.reset();
+                        history.leave();
+                        // Details that arrive late belong to one window, never
+                        // to what another window of the same browser showed.
+                        last_browser = None;
                         let _ = conn.change_window_attributes(
                             snapshot.window,
                             &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
@@ -619,9 +656,11 @@ fn watch_loop(
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .contains(&snapshot.app.app_id.to_ascii_lowercase());
-                        // Chromium-family browsers stay titles-only on Linux:
-                        // enabling their tree would require ScreenReaderEnabled,
-                        // which can start Orca.
+                        // Chromium's tree would need ScreenReaderEnabled, which
+                        // can start Orca, so its pages come from its history.
+                        let from_history = read_history.load(Ordering::Relaxed)
+                            && kind == BrowserKind::Chromium
+                            && !disabled;
                         let read_enabled =
                             read_sites.load(Ordering::Relaxed) && kind == BrowserKind::Firefox && !disabled;
                         let poll = a11y_poll.poll(
@@ -635,20 +674,46 @@ fn watch_loop(
                                 enabled: read_enabled,
                             },
                         );
-                        let private = snapshot.private || poll.private || poll.cut_short;
-                        let page = if private { None } else { poll.page };
+                        let mut private = snapshot.private || poll.private || poll.cut_short;
+                        let mut page = if private { None } else { poll.page };
+                        let mut since_ms = None;
+                        if from_history && !private {
+                            let pid = snapshot.app.pid;
+                            let read = history.read(snapshot.window, pid, &snapshot.title, unix_ms(), || {
+                                let files = open_history_files(pid);
+                                if files.is_empty() {
+                                    client_pid(&conn, snapshot.window)
+                                        .map(open_history_files)
+                                        .unwrap_or_default()
+                                } else {
+                                    files
+                                }
+                            });
+                            private = read.withheld;
+                            since_ms = Some(read.since_ms);
+                            page = if private { None } else { read.page.or(page) };
+                        }
                         let reading = BrowserSnapshotState {
                             title: if private { String::new() } else { snapshot.title.clone() },
                             page,
                             private,
                         };
                         if last_browser.as_ref() != Some(&reading) {
+                            // The page was already showing, with its title
+                            // withheld or its address not known until now.
+                            let late_since_ms = since_ms.filter(|_| {
+                                !reading.private
+                                    && last_browser
+                                        .as_ref()
+                                        .is_some_and(|last| last.private || last.title == reading.title)
+                            });
                             last_browser = Some(reading.clone());
                             (handler)(ActivityEvent::BrowserSnapshot {
                                 app_id: snapshot.app.app_id.clone(),
                                 title: reading.title,
                                 page: reading.page,
                                 private: reading.private,
+                                late_since_ms,
                             });
                         }
                     } else {

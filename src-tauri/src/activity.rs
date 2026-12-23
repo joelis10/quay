@@ -87,6 +87,10 @@ pub struct TrackingSettings {
     /// recording. Absent in older saved settings (off).
     #[serde(default)]
     pub read_browser_sites: bool,
+    /// Linux: look Chromium browsers' pages up in their own history while
+    /// tracking. Absent in older saved settings (off).
+    #[serde(default)]
+    pub read_chromium_history: bool,
 }
 
 /// What Quay is showing, so time spent in Quay on a ticket is recorded as that
@@ -210,21 +214,23 @@ pub fn current_capability_platform() -> CapabilityPlatform {
 }
 
 /// Capability tag for a browser kind. macOS reads URLs through Accessibility
-/// for Chromium, Safari and Firefox. Linux reads only Firefox-family addresses
-/// through AT-SPI when "Read sites in Firefox and Zen" is on. Chromium stays
-/// titles-only on Linux because building its tree needs `ScreenReaderEnabled`,
-/// which can start Orca; WebKitGTK (Orion GTK) and Ladybird stay titles-only.
+/// for Chromium, Safari and Firefox. Linux reads Firefox-family addresses
+/// through AT-SPI and Chromium pages from the browser's own history, each with
+/// its own switch; WebKitGTK (Orion GTK) and Ladybird stay titles-only.
 /// Other platforms have no reader.
 #[must_use]
 pub fn browser_capability_for(
     family: BrowserFamily,
     platform: CapabilityPlatform,
     read_browser_sites: bool,
+    read_chromium_history: bool,
 ) -> BrowserCapability {
     match platform {
         CapabilityPlatform::Macos => browser_capability(family, true),
         CapabilityPlatform::Linux => {
-            if read_browser_sites && family == BrowserFamily::Firefox {
+            if (read_browser_sites && family == BrowserFamily::Firefox)
+                || (read_chromium_history && family == BrowserFamily::Chromium)
+            {
                 BrowserCapability::Sites
             } else {
                 BrowserCapability::TitlesOnly
@@ -273,6 +279,7 @@ fn browser_info_with(
     browser: InstalledBrowser,
     platform: CapabilityPlatform,
     read_browser_sites: bool,
+    read_chromium_history: bool,
     needs_restart: bool,
 ) -> InstalledBrowserInfo {
     let kind = BrowserFamily::from(browser.kind);
@@ -281,14 +288,14 @@ fn browser_info_with(
         name: browser.name,
         kind,
         icon: browser.icon_png.as_deref().map(png_data_url),
-        capability: browser_capability_for(kind, platform, read_browser_sites),
+        capability: browser_capability_for(kind, platform, read_browser_sites, read_chromium_history),
         needs_restart,
     }
 }
 
 #[cfg(test)]
 fn browser_info(browser: InstalledBrowser) -> InstalledBrowserInfo {
-    browser_info_with(browser, current_capability_platform(), false, false)
+    browser_info_with(browser, current_capability_platform(), false, false, false)
 }
 
 /// The stretch of activity currently being recorded, if any, for the tray.
@@ -360,6 +367,7 @@ impl Default for TrackingSettings {
             shortest_activity_seconds: DEFAULT_SHORTEST_ACTIVITY_SECONDS,
             disabled_browsers: Vec::new(),
             read_browser_sites: false,
+            read_chromium_history: false,
         }
     }
 }
@@ -673,6 +681,7 @@ fn load_settings(store: &Store) -> TrackingSettings {
                 },
                 disabled_browsers: normalise_disabled_browsers(saved.disabled_browsers),
                 read_browser_sites: saved.read_browser_sites,
+                read_chromium_history: saved.read_chromium_history,
             }
         }
         None => TrackingSettings::default(),
@@ -1101,7 +1110,7 @@ impl RecorderCore {
                 self.close_open_at(now);
                 self.start_open(now);
             }
-            ActivityEvent::BrowserSnapshot { app_id, title, page, private } => {
+            ActivityEvent::BrowserSnapshot { app_id, title, page, private, late_since_ms } => {
                 let Some(app) = self.last_app.as_mut() else { return };
                 if app.app_id != app_id {
                     return;
@@ -1126,9 +1135,33 @@ impl RecorderCore {
                 if app.title == title && app.url == url && app.site == site {
                     return;
                 }
-                app.title = title;
-                app.url = url;
-                app.site = site;
+                app.title.clone_from(&title);
+                app.url.clone_from(&url);
+                app.site.clone_from(&site);
+                let late = late_since_ms.filter(|_| {
+                    self.open.as_ref().is_some_and(|open| open.app_id == app_id && open.ticket_key.is_none())
+                });
+                if let Some(since) = late
+                    && let Some(open) = self.open.as_mut()
+                {
+                    if since.min(now) - open.started >= self.min_span_ms {
+                        // Another page was showing before this one.
+                        self.close_open_at(since.min(now));
+                        self.start_open(since.min(now));
+                        return;
+                    }
+                    // Rules see the whole stretch: a site that turns out to
+                    // be ignored drops it.
+                    open.title = title;
+                    open.url = url;
+                    open.site = site;
+                    // A new generation replaces the row already stored.
+                    self.open_generation = self.open_generation.wrapping_add(1);
+                    open.generation = self.open_generation;
+                    self.last_native = self.open_snapshot();
+                    self.drop_blocked_open(now);
+                    return;
+                }
                 self.close_open_at(now);
                 self.start_open(now);
             }
@@ -1708,6 +1741,7 @@ impl TrackingRuntime {
         let settings = self.settings();
         let platform = current_capability_platform();
         let read_sites = settings.read_browser_sites;
+        let read_history = settings.read_chromium_history;
         let targets = if platform == CapabilityPlatform::Linux {
             restart_probe_targets(&browsers, &settings.disabled_browsers, read_sites, self.should_record())
         } else {
@@ -1753,7 +1787,7 @@ impl TrackingRuntime {
             .into_iter()
             .map(|browser| {
                 let needs_restart = restart_ids.contains(&browser.app_id.to_ascii_lowercase());
-                browser_info_with(browser, platform, read_sites, needs_restart)
+                browser_info_with(browser, platform, read_sites, read_history, needs_restart)
             })
             .collect();
         list.sort_by(|a, b| {
@@ -1866,6 +1900,19 @@ impl TrackingRuntime {
         self.save_settings_locked(app, settings).await
     }
 
+    /// Changes only the Linux Chromium history switch, re-reading the latest
+    /// saved settings inside the save lock.
+    pub async fn set_read_chromium_history<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        enabled: bool,
+    ) -> Result<TrackingSettings, String> {
+        let _save_guard = self.save_lock.lock().await;
+        let mut settings = self.settings();
+        settings.read_chromium_history = enabled;
+        self.save_settings_locked(app, settings).await
+    }
+
     async fn save_settings_locked<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -1889,6 +1936,7 @@ impl TrackingRuntime {
         *self.disabled_browsers.lock().unwrap_or_else(PoisonError::into_inner) =
             disabled_browser_keys(&normalised.disabled_browsers);
         self.watcher.set_read_browser_sites(normalised.read_browser_sites);
+        self.watcher.set_read_chromium_history(normalised.read_chromium_history);
         self.watcher.set_disabled_browsers(&normalised.disabled_browsers);
         self.retention_days.store(normalised.retention_days, Ordering::Relaxed);
         if normalised.retention_days < previous.retention_days {
@@ -2169,6 +2217,7 @@ impl TrackingRuntime {
         // disabled browsers and desktop-flag session stay in sync. Unit tests
         // skip starting platform observers but still pass that same watcher.
         self.watcher.set_read_browser_sites(settings.read_browser_sites);
+        self.watcher.set_read_chromium_history(settings.read_chromium_history);
         self.watcher.set_disabled_browsers(&settings.disabled_browsers);
         #[cfg(test)]
         {
@@ -2745,6 +2794,17 @@ pub async fn set_read_browser_sites(
     state.tracking.set_read_browser_sites(&app, enabled).await.map_err(CommandError::Invalid)
 }
 
+/// Saves only the Linux "Read sites in Chrome and other Chromium browsers"
+/// switch and returns the updated settings, leaving every other one untouched.
+#[tauri::command]
+pub async fn set_read_chromium_history(
+    app: AppHandle,
+    state: State<'_, crate::state::AppState>,
+    enabled: bool,
+) -> CommandResult<TrackingSettings> {
+    state.tracking.set_read_chromium_history(&app, enabled).await.map_err(CommandError::Invalid)
+}
+
 /// Deletes all recorded activity for one local day (`YYYY-MM-DD`).
 #[tauri::command]
 pub async fn delete_activity_day(
@@ -3147,23 +3207,32 @@ mod tests {
             [BrowserFamily::Chromium, BrowserFamily::Firefox, BrowserFamily::WebKit, BrowserFamily::Ladybird]
         {
             assert_eq!(
-                browser_capability_for(family, CapabilityPlatform::Linux, false),
+                browser_capability_for(family, CapabilityPlatform::Linux, false, false),
                 BrowserCapability::TitlesOnly,
                 "{family:?} with setting off"
             );
         }
         assert_eq!(
-            browser_capability_for(BrowserFamily::Firefox, CapabilityPlatform::Linux, true),
+            browser_capability_for(BrowserFamily::Firefox, CapabilityPlatform::Linux, true, false),
             BrowserCapability::Sites,
             "Firefox family with setting on"
         );
-        // Chromium needs ScreenReaderEnabled on Linux, which can start Orca,
-        // so it stays titles-only even when the setting is on.
-        for family in
-            [BrowserFamily::Chromium, BrowserFamily::WebKit, BrowserFamily::Ladybird, BrowserFamily::Safari]
-        {
+        // Each family follows only its own switch.
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Chromium, CapabilityPlatform::Linux, true, false),
+            BrowserCapability::TitlesOnly
+        );
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Chromium, CapabilityPlatform::Linux, false, true),
+            BrowserCapability::Sites
+        );
+        assert_eq!(
+            browser_capability_for(BrowserFamily::Firefox, CapabilityPlatform::Linux, false, true),
+            BrowserCapability::TitlesOnly
+        );
+        for family in [BrowserFamily::WebKit, BrowserFamily::Ladybird, BrowserFamily::Safari] {
             assert_eq!(
-                browser_capability_for(family, CapabilityPlatform::Linux, true),
+                browser_capability_for(family, CapabilityPlatform::Linux, true, true),
                 BrowserCapability::TitlesOnly,
                 "{family:?} stays titles only on Linux"
             );
@@ -3171,18 +3240,18 @@ mod tests {
         // macOS mapping is unchanged by the Linux setting.
         for family in [BrowserFamily::Chromium, BrowserFamily::Safari, BrowserFamily::Firefox] {
             assert_eq!(
-                browser_capability_for(family, CapabilityPlatform::Macos, false),
+                browser_capability_for(family, CapabilityPlatform::Macos, false, false),
                 BrowserCapability::Sites
             );
         }
         for family in [BrowserFamily::WebKit, BrowserFamily::Ladybird] {
             assert_eq!(
-                browser_capability_for(family, CapabilityPlatform::Macos, true),
+                browser_capability_for(family, CapabilityPlatform::Macos, true, true),
                 BrowserCapability::TitlesOnly
             );
         }
         assert_eq!(
-            browser_capability_for(BrowserFamily::Chromium, CapabilityPlatform::Other, true),
+            browser_capability_for(BrowserFamily::Chromium, CapabilityPlatform::Other, true, true),
             BrowserCapability::TitlesOnly
         );
     }
@@ -3199,6 +3268,7 @@ mod tests {
             },
             CapabilityPlatform::Linux,
             true,
+            false,
             true,
         );
         assert_eq!(chrome.kind, BrowserFamily::Chromium);
@@ -3214,6 +3284,7 @@ mod tests {
             },
             CapabilityPlatform::Linux,
             true,
+            false,
             true,
         );
         assert_eq!(firefox.capability, BrowserCapability::Sites);
@@ -3230,6 +3301,7 @@ mod tests {
             },
             CapabilityPlatform::Linux,
             true,
+            false,
             false,
         );
         assert_eq!(orion.capability, BrowserCapability::TitlesOnly);
@@ -3327,6 +3399,7 @@ mod tests {
         });
         store.set_kv(SETTINGS_SCOPE, KEY_TRACKING, &old).unwrap();
         assert!(!load_settings(&store).read_browser_sites);
+        assert!(!load_settings(&store).read_chromium_history);
         let on = serde_json::json!({
             "mode": "off",
             "shortcut": default_shortcut(),
@@ -3378,6 +3451,7 @@ mod tests {
                     site: Some("jira.halden.example".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             5_000,
         );
@@ -3391,6 +3465,89 @@ mod tests {
         assert_eq!(spans.len(), 2, "spans: {spans:?}");
         assert_eq!((spans[0].started, spans[0].ended), (0, 5_000));
         assert_eq!((spans[1].started, spans[1].ended), (15_000, 20_000));
+    }
+
+    fn late_page(title: &str, site: Option<&str>, late_since_ms: Option<i64>) -> ActivityEvent {
+        ActivityEvent::BrowserSnapshot {
+            app_id: "google-chrome".into(),
+            title: title.into(),
+            page: site.map(|site| quay_platform::activity::BrowserPage {
+                url: Some(format!("https://{site}/page")),
+                site: Some(site.into()),
+            }),
+            private: title.is_empty(),
+            late_since_ms,
+        }
+    }
+
+    #[test]
+    fn a_late_page_fills_in_the_whole_stretch_and_its_stored_row() {
+        let store = Store::open_in_memory().unwrap();
+        let mut tracked = None;
+        let mut core = RecorderCore::new(vec![], 5);
+        core.handle_event(app("google-chrome", "Google Chrome"), 0);
+        core.handle_event(late_page("", None, None), 0);
+        sync_open_snapshot(&store, &mut core, &mut tracked, 5_000);
+        assert_eq!(store.activity_spans(0, 100_000).unwrap()[0].title, None);
+        core.handle_event(late_page("Plan", Some("docs.example"), Some(0)), 10_000);
+        sync_open_snapshot(&store, &mut core, &mut tracked, 10_000);
+        let live = store.activity_spans(0, 100_000).unwrap();
+        assert_eq!(live.len(), 1, "one row while open: {live:?}");
+        assert_eq!((live[0].started, live[0].site.as_deref()), (0, Some("docs.example")));
+        // The next page starts its own stretch.
+        core.handle_event(late_page("Next", None, None), 20_000);
+        core.finish(30_000);
+        sync_open_snapshot(&store, &mut core, &mut tracked, 30_000);
+        let spans = store.activity_spans(0, 100_000).unwrap();
+        assert_eq!(spans.len(), 2, "spans: {spans:?}");
+        assert_eq!((spans[0].started, spans[0].ended), (0, 20_000));
+        assert_eq!(spans[0].url.as_deref(), Some("https://docs.example/page"));
+        assert_eq!((spans[1].started, spans[1].ended, spans[1].site.as_deref()), (20_000, 30_000, None));
+    }
+
+    #[test]
+    fn a_late_site_that_is_ignored_drops_the_whole_stretch() {
+        let store = Store::open_in_memory().unwrap();
+        let mut tracked = None;
+        let rules = vec![rule(ActivityRuleList::Ignore, ActivityRuleKind::Site, "bank.example")];
+        let mut core = RecorderCore::new(rules, 5);
+        core.handle_event(app("google-chrome", "Google Chrome"), 0);
+        core.handle_event(late_page("Accounts", None, None), 0);
+        sync_open_snapshot(&store, &mut core, &mut tracked, 5_000);
+        assert_eq!(store.activity_spans(0, 100_000).unwrap().len(), 1);
+        core.handle_event(late_page("Accounts", Some("bank.example"), Some(100)), 10_000);
+        sync_open_snapshot(&store, &mut core, &mut tracked, 10_000);
+        assert!(store.activity_spans(0, 100_000).unwrap().is_empty());
+        assert!(core.tray_snapshot().is_none());
+        core.finish(20_000);
+        assert!(core.take_pending().is_empty());
+    }
+
+    #[test]
+    fn a_late_page_applies_only_from_when_its_title_appeared() {
+        let mut core = RecorderCore::new(vec![], 5);
+        core.handle_event(app("google-chrome", "Google Chrome"), 0);
+        core.handle_event(late_page("", None, None), 0);
+        core.handle_event(late_page("Plan", Some("docs.example"), Some(30_000)), 40_000);
+        core.finish(50_000);
+        let spans = core.take_pending();
+        assert_eq!(spans.len(), 2, "spans: {spans:?}");
+        assert_eq!((spans[0].started, spans[0].ended, spans[0].title.as_deref()), (0, 30_000, None));
+        assert_eq!((spans[1].started, spans[1].ended), (30_000, 50_000));
+        assert_eq!(spans[1].site.as_deref(), Some("docs.example"));
+    }
+
+    #[test]
+    fn a_late_page_after_the_stretch_ended_never_reopens_it() {
+        let mut core = RecorderCore::new(vec![], 5);
+        core.handle_event(app("google-chrome", "Google Chrome"), 0);
+        core.handle_event(late_page("Plan", None, None), 0);
+        core.handle_event(app("a.app", "A"), 8_000);
+        core.handle_event(late_page("Plan", Some("docs.example"), Some(0)), 10_000);
+        core.finish(20_000);
+        let spans = core.take_pending();
+        assert_eq!(spans.len(), 2, "spans: {spans:?}");
+        assert!(spans.iter().all(|span| span.site.is_none()));
     }
 
     #[test]
@@ -3407,6 +3564,7 @@ mod tests {
                     site: Some("jira.halden.example".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             1_000,
         );
@@ -3435,6 +3593,7 @@ mod tests {
                     site: Some("jira.halden.example".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             1_000,
         );
@@ -3525,6 +3684,7 @@ mod tests {
                     site: Some("jira.halden.example".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             1_000,
         );
@@ -3584,8 +3744,13 @@ mod tests {
         assert_eq!(runtime.settings(), updated);
         let saved: Option<TrackingSettings> = store.get_kv(SETTINGS_SCOPE, KEY_TRACKING).unwrap();
         assert_eq!(saved, Some(updated));
+        assert!(!runtime.watcher.read_chromium_history_enabled());
+        let history = runtime.set_read_chromium_history(app.handle(), true).await.unwrap();
+        assert!(history.read_chromium_history && history.read_browser_sites);
+        assert!(runtime.watcher.read_chromium_history_enabled());
+        assert!(load_settings(&store).read_chromium_history);
         let off = runtime.set_read_browser_sites(app.handle(), false).await.unwrap();
-        assert!(!off.read_browser_sites);
+        assert!(!off.read_browser_sites && off.read_chromium_history);
         assert_eq!(off.disabled_browsers, vec!["google-chrome".to_owned()]);
         assert_eq!(runtime.settings(), off);
     }
@@ -3677,6 +3842,7 @@ mod tests {
                 site: Some("jira.halden.example".into()),
             }),
             private: false,
+            late_since_ms: None,
         });
         tokio::time::sleep(Duration::from_millis(20)).await;
         clock_value.store(5_000, Ordering::SeqCst);
@@ -3721,6 +3887,7 @@ mod tests {
                         site: Some("jira.halden.example".into()),
                     }),
                     private: false,
+                    late_since_ms: None,
                 },
                 1_000,
             );
@@ -3830,6 +3997,7 @@ mod tests {
             shortest_activity_seconds: 120,
             disabled_browsers: vec![],
             read_browser_sites: false,
+            read_chromium_history: false,
         };
         let saved = normalise_settings(settings).unwrap();
         store.set_kv(SETTINGS_SCOPE, KEY_TRACKING, &saved).unwrap();
@@ -4619,6 +4787,7 @@ mod tests {
                     site: Some("docs.example.com".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             1_000,
         );
@@ -4632,6 +4801,7 @@ mod tests {
                     site: Some("jira.example.com".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             20_000,
         );
@@ -4644,6 +4814,7 @@ mod tests {
                     site: Some("secret.example.com".into()),
                 }),
                 private: true,
+                late_since_ms: None,
             },
             40_000,
         );
@@ -4678,6 +4849,7 @@ mod tests {
                         site: Some("mail.google.com".into()),
                     }),
                     private: false,
+                    late_since_ms: None,
                 },
                 1_000,
             );
@@ -4703,6 +4875,7 @@ mod tests {
                     site: Some("old.example.com".into()),
                 }),
                 private: false,
+                late_since_ms: None,
             },
             1_000,
         );

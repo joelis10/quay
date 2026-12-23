@@ -206,6 +206,7 @@ describe("mock activity data", () => {
       shortestActivitySeconds: 120,
       disabledBrowsers: [],
       readBrowserSites: false,
+      readChromiumHistory: false,
     });
     // Invalid display thresholds fall back to one minute.
     const fallback = await call<TrackingSettings>(mock, "save_tracking_settings", {

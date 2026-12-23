@@ -379,6 +379,7 @@ export function createMockActivity(options: {
     shortestActivitySeconds: 60,
     disabledBrowsers: [],
     readBrowserSites: false,
+    readChromiumHistory: false,
   };
   if (options.persist) {
     const persisted = readPersistedDisabledBrowsers();
@@ -495,6 +496,7 @@ export function createMockActivity(options: {
                   )
               : [],
             readBrowserSites: incoming.readBrowserSites === true,
+            readChromiumHistory: incoming.readChromiumHistory === true,
           };
           if (mode !== "onDemand" || previousMode !== "onDemand") onDemandRecording = false;
           emitStatus();
@@ -511,6 +513,10 @@ export function createMockActivity(options: {
         }
         case "set_read_browser_sites": {
           settings = { ...settings, readBrowserSites: p.enabled === true };
+          return Promise.resolve(copy(settings));
+        }
+        case "set_read_chromium_history": {
+          settings = { ...settings, readChromiumHistory: p.enabled === true };
           return Promise.resolve(copy(settings));
         }
         case "tracking_status":
