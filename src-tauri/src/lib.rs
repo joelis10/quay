@@ -298,7 +298,18 @@ pub fn run() {
     }
 
     quay_platform::text_input::disable_automatic_text_changes();
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::default();
+    // Launching Quay again shows the running copy instead of starting a second
+    // one on the same data. First, so the second copy exits before it opens
+    // anything. macOS already does this itself.
+    #[cfg(target_os = "linux")]
+    let app = app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || tray::show_main_window(&handle)) {
+            tracing::warn!("could not show the running window: {error}");
+        }
+    }));
+    let app = app
         .plugin(navigation::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
