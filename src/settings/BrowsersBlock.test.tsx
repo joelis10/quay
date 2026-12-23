@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   saveTrackingSettings: vi.fn(),
   setDisabledBrowsers: vi.fn(),
   setReadBrowserSites: vi.fn(),
+  setReadChromiumHistory: vi.fn(),
   installedBrowsers: vi.fn(),
   appInfo: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("../bindings", () => ({
     saveTrackingSettings: mocks.saveTrackingSettings,
     setDisabledBrowsers: mocks.setDisabledBrowsers,
     setReadBrowserSites: mocks.setReadBrowserSites,
+    setReadChromiumHistory: mocks.setReadChromiumHistory,
     installedBrowsers: mocks.installedBrowsers,
     appInfo: mocks.appInfo,
   },
@@ -47,6 +49,7 @@ beforeEach(() => {
     shortestActivitySeconds: 60,
     disabledBrowsers: [],
     readBrowserSites: false,
+    readChromiumHistory: false,
   };
   browsers = [
     {
@@ -105,6 +108,16 @@ beforeEach(() => {
       });
     }
     settings = { ...settings, readBrowserSites: enabled };
+    return Promise.resolve({ status: "ok", data: clone(settings) });
+  });
+  mocks.setReadChromiumHistory.mockImplementation((enabled: boolean) => {
+    if (nextSaveError) {
+      return Promise.resolve({
+        status: "error",
+        error: { kind: "storage", message: nextSaveError },
+      });
+    }
+    settings = { ...settings, readChromiumHistory: enabled };
     return Promise.resolve({ status: "ok", data: clone(settings) });
   });
   mocks.installedBrowsers.mockImplementation(() =>
@@ -416,7 +429,10 @@ describe("Settings › Tracking › Browsers", () => {
           browsers.map((browser) => ({
             ...browser,
             capability:
-              settings.readBrowserSites && browser.kind === "firefox" ? "sites" : "titlesOnly",
+              (settings.readBrowserSites && browser.kind === "firefox") ||
+              (settings.readChromiumHistory && browser.kind === "chromium")
+                ? "sites"
+                : "titlesOnly",
           })),
         ),
       }),
@@ -436,7 +452,7 @@ describe("Settings › Tracking › Browsers", () => {
 
     const chromeRow = screen.getByText("Google Chrome").closest("tr") as HTMLElement;
     expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
-      "Chromium browsers on Linux yet",
+      "Turn on Read sites in Chrome and other Chromium browsers",
     );
     const firefoxRow = screen.getByText("Firefox").closest("tr") as HTMLElement;
     expect(within(firefoxRow).getByText("Titles only").getAttribute("title")).toContain(
@@ -451,10 +467,19 @@ describe("Settings › Tracking › Browsers", () => {
         "accessibility support",
       ),
     );
-    // Chromium stays titles-only on Linux even with the setting on.
-    expect(within(chromeRow).getByText("Titles only").getAttribute("title")).toContain(
-      "Chromium browsers on Linux yet",
+    // Chromium follows its own switch.
+    expect(within(chromeRow).getByText("Titles only")).toBeTruthy();
+    const history = screen.getByRole("switch", {
+      name: "Read sites in Chrome and other Chromium browsers",
+    }) as HTMLInputElement;
+    expect(history.checked).toBe(false);
+    fireEvent.click(history);
+    await waitFor(() => expect(mocks.setReadChromiumHistory).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(within(chromeRow).getByText("Sites").getAttribute("title")).toContain("own history"),
     );
+    expect(history.checked).toBe(true);
+    expect(toggle.checked).toBe(true);
     const orionRow = screen.getByText("Orion").closest("tr") as HTMLElement;
     expect(within(orionRow).getByText("Titles only")).toBeTruthy();
     await waitFor(() => expect(mocks.installedBrowsers).toHaveBeenLastCalledWith(false));

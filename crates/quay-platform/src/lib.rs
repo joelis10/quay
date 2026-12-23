@@ -16,6 +16,8 @@ mod atspi_tree;
 #[cfg(any(target_os = "linux", test))]
 mod browser_read;
 pub mod browsers;
+#[cfg(any(target_os = "linux", test))]
+mod chromium_history;
 pub mod click_watch;
 pub mod notifications;
 pub mod secrets;

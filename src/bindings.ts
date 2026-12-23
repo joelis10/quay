@@ -427,6 +427,11 @@ export const commands = {
 	 */
 	setReadBrowserSites: (enabled: boolean, options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_read_browser_sites", { enabled }, options)),
 	/**
+	 * Saves only the Linux "Read sites in Chrome and other Chromium browsers"
+	 * switch and returns the updated settings, leaving every other one untouched.
+	 */
+	setReadChromiumHistory: (enabled: boolean, options?: InvokeOptions) => typedError<TrackingSettings, CommandError>(__TAURI_INVOKE("set_read_chromium_history", { enabled }, options)),
+	/**
 	 * Reports the ticket Quay is showing (or null on a non-ticket screen) so
 	 * time in Quay records that ticket instead of Quay as a plain app.
 	 */
@@ -1909,6 +1914,11 @@ export type TrackingSettings = {
 	 *  recording. Absent in older saved settings (off).
 	 */
 	readBrowserSites?: boolean,
+	/**
+	 *  Linux: look Chromium browsers' pages up in their own history while
+	 *  tracking. Absent in older saved settings (off).
+	 */
+	readChromiumHistory?: boolean,
 };
 
 /**  Current tracking state for the header button and Settings. */

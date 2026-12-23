@@ -198,6 +198,9 @@ pub enum ActivityEvent {
         /// A private/incognito window was detected: record no title, URL or
         /// site for it (the span is stored as the browser app only).
         private: bool,
+        /// Set when details arrive late for a page already showing: the Unix
+        /// time in milliseconds it appeared, from which they apply.
+        late_since_ms: Option<i64>,
     },
     /// The active browser's page URL/site was read, cleared, or is unavailable
     /// (private window or a browser that doesn't expose it). Older platform
@@ -1048,6 +1051,7 @@ mod platform;
 pub struct ActivityWatcher {
     inner: platform::Watcher,
     read_browser_sites: AtomicBool,
+    read_chromium_history: AtomicBool,
     disabled_browsers: Mutex<Vec<String>>,
     stale_recovery: Mutex<Option<bool>>,
 }
@@ -1064,6 +1068,7 @@ impl ActivityWatcher {
         Self {
             inner: platform::Watcher::new(),
             read_browser_sites: AtomicBool::new(false),
+            read_chromium_history: AtomicBool::new(false),
             disabled_browsers: Mutex::new(Vec::new()),
             stale_recovery: Mutex::new(None),
         }
@@ -1101,8 +1106,21 @@ impl ActivityWatcher {
         self.inner.set_read_browser_sites(enabled);
     }
 
-    /// Browsers switched off in Settings. The Linux watcher never calls any
-    /// AT-SPI read for these app ids.
+    /// Linux: enables or disables looking pages up in Chromium browsers' own
+    /// history. No-op on platforms that read pages another way.
+    pub fn set_read_chromium_history(&self, enabled: bool) {
+        self.read_chromium_history.store(enabled, Ordering::SeqCst);
+        self.inner.set_read_chromium_history(enabled);
+    }
+
+    /// Last configured Chromium history switch value seen by this watcher.
+    #[must_use]
+    pub fn read_chromium_history_enabled(&self) -> bool {
+        self.read_chromium_history.load(Ordering::SeqCst)
+    }
+
+    /// Browsers switched off in Settings. The Linux watcher never reads
+    /// addresses or history for these app ids.
     pub fn set_disabled_browsers(&self, disabled: &[String]) {
         let mut normalized: Vec<String> =
             disabled.iter().map(|id| id.trim().to_ascii_lowercase()).filter(|id| !id.is_empty()).collect();

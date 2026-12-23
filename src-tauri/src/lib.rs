@@ -165,6 +165,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             activity::installed_browsers,
             activity::set_disabled_browsers,
             activity::set_read_browser_sites,
+            activity::set_read_chromium_history,
             activity::set_activity_context,
             activity::clear_activity_context,
             activity::delete_activity_day,
