@@ -26,6 +26,8 @@ pub mod titlebar;
 pub mod titlebar_linux;
 pub mod tray_host;
 mod tz;
+#[cfg(target_os = "linux")]
+pub mod window_focus_linux;
 pub mod window_spaces;
 
 pub use tz::{local_midnight_unix_seconds, local_utc_offset_minutes, local_utc_offset_minutes_at};
