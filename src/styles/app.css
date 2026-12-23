@@ -27,7 +27,8 @@ a { color: inherit; }
 .apphead {
   grid-column: 1 / -1;
   grid-row: 1;
-  --head-inset: 24px;
+  /* Lines the first button's icon up with row 2, at --lights-x. */
+  --head-inset: 12px;
   /* Must match trafficLightPosition.x in src-tauri/tauri.conf.json. */
   --lights-x: 18px;
   --head-gap: 12px;
@@ -49,7 +50,7 @@ a { color: inherit; }
 .platform-macos .apphead { --head-inset: 80px; }
 /* Linux combined title bar: the desktop's window buttons sit over the header
    ends; their widths come from the window as --wb-left and --wb-right. */
-[data-titlebar="combined"] .apphead { --head-inset: max(24px, calc(var(--wb-left, 0px) + 12px)); }
+[data-titlebar="combined"] .apphead { --head-inset: calc(var(--wb-left, 0px) + 12px); }
 [data-titlebar="combined"] .apphead-tools { padding-right: max(16px, calc(var(--wb-right, 0px) + 12px)); }
 .apphead.has-nav { grid-template-columns: auto minmax(0, 1fr) auto; --head-nav: 58px; }
 .apphead-nav {

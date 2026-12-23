@@ -62,8 +62,8 @@
 /* 28px buttons plus 10px padding: border-box, so the padding counts. Reserved
    while the ticket loads so the header never grows when the buttons arrive. */
 .tk-r2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 38px; padding-bottom: 10px; }
-/* Row 2 starts under the traffic lights on macOS; row 1 starts after the global nav buttons. */
-.platform-macos .tk-r2 { margin-left: calc(var(--lights-x) - var(--head-inset) - var(--head-nav) - var(--tk-gap)); }
+/* Row 2 starts at the header's left edge; row 1 starts after the global nav buttons. */
+.tk-r2 { margin-left: calc(var(--lights-x) - var(--head-inset) - var(--head-nav) - var(--tk-gap)); }
 .fbtn {
   display: inline-flex;
   align-items: center;

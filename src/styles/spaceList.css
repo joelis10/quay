@@ -78,9 +78,7 @@
   padding-bottom: 10px;
   container-type: inline-size;
   container-name: space-head-row;
-}
-/* Row 2 starts under the traffic lights on macOS; row 1 starts after the global nav buttons. */
-.platform-macos .sl-r2 {
+  /* Row 2 starts at the header's left edge; row 1 starts after the global nav buttons. */
   margin-left: calc(var(--lights-x) - var(--head-inset) - var(--head-nav) - var(--sl-gap));
 }
 
